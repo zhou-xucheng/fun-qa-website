@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -65,6 +66,7 @@ const DEFAULT_DATA = {
   upvotedAnswers: [],
   comments: [],
   reports: [],
+  auditLog: [],
   publishLog: [] // 发布记录：{userId, type, timestamp}
 };
 
@@ -78,11 +80,45 @@ class DB {
         this.state = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
       } else {
         this.state = JSON.parse(JSON.stringify(DEFAULT_DATA));
-        this._save();
       }
+      this._ensureSchema();
+      if (!fs.existsSync(DATA_FILE)) this._save();
     } catch (error) {
       throw new Error(`数据文件加载失败，已停止启动以避免覆盖原数据: ${error.message}`);
     }
+  }
+
+  _ensureSchema() {
+    for (const key of ['users', 'categories', 'questions', 'answers', 'notifications', 'favorites', 'upvotedQuestions', 'upvotedAnswers', 'comments', 'reports', 'publishLog', 'auditLog']) {
+      if (!Array.isArray(this.state[key])) this.state[key] = [];
+    }
+  }
+
+  _isActive(record) {
+    return Boolean(record && !record.deletedAt);
+  }
+
+  _softDelete(record, { actorId, reason, cascadeFrom = null }) {
+    if (!this._isActive(record)) return false;
+    record.deletedAt = new Date().toISOString();
+    record.deletedBy = actorId;
+    record.deletionReason = reason || '用户主动删除';
+    if (cascadeFrom) record.deletionCascadeFrom = cascadeFrom;
+    return true;
+  }
+
+  _appendAudit({ action, actorId, targetType, targetId, ownerId, reason, metadata = {} }) {
+    this.state.auditLog.push({
+      id: `audit-${randomUUID()}`,
+      action,
+      actorId,
+      targetType,
+      targetId,
+      ownerId,
+      reason: reason || '用户主动删除',
+      metadata,
+      createdAt: new Date().toISOString(),
+    });
   }
 
   _save() {
@@ -108,8 +144,8 @@ class DB {
   getStats() {
     return {
       users: this.state.users.length,
-      questions: this.state.questions.length,
-      answers: this.state.answers.length,
+      questions: this.state.questions.filter(item => this._isActive(item)).length,
+      answers: this.state.answers.filter(item => this._isActive(item)).length,
       categories: this.state.categories.length
     };
   }
@@ -118,7 +154,7 @@ class DB {
   getCategories() {
     const cats = this.state.categories.map(c => ({
       ...c,
-      questionCount: this.state.questions.filter(q => q.categoryId === c.id).length
+      questionCount: this.state.questions.filter(q => this._isActive(q) && q.categoryId === c.id).length
     }));
     cats.sort((a, b) => a.order - b.order);
     return cats;
@@ -130,10 +166,10 @@ class DB {
 
   // 问题
   getQuestions({ sort = 'hot', limit = 30, category, q } = {}) {
-    let qs = this.state.questions.map(question => {
+    let qs = this.state.questions.filter(question => this._isActive(question)).map(question => {
       const cat = this.state.categories.find(c => c.id === question.categoryId);
       const author = this.state.users.find(u => u.id === question.authorId);
-      const answerCount = this.state.answers.filter(a => a.questionId === question.id).length;
+      const answerCount = this.state.answers.filter(a => this._isActive(a) && a.questionId === question.id).length;
       return {
         ...question,
         categoryName: cat?.name,
@@ -169,11 +205,11 @@ class DB {
   }
 
   getQuestion(id) {
-    const question = this.state.questions.find(q => q.id === id);
+    const question = this.state.questions.find(q => q.id === id && this._isActive(q));
     if (!question) return null;
     const cat = this.state.categories.find(c => c.id === question.categoryId);
     const author = this.state.users.find(u => u.id === question.authorId);
-    const answerCount = this.state.answers.filter(a => a.questionId === id).length;
+    const answerCount = this.state.answers.filter(a => this._isActive(a) && a.questionId === id).length;
     return {
       ...question,
       categoryName: cat?.name,
@@ -188,7 +224,7 @@ class DB {
     const q = this.getQuestion(id);
     if (!q) return [];
     return this.state.questions
-      .filter(item => item.id !== id && (item.categoryId === q.categoryId || item.tags?.some(t => q.tags?.includes(t))))
+      .filter(item => this._isActive(item) && item.id !== id && (item.categoryId === q.categoryId || item.tags?.some(t => q.tags?.includes(t))))
       .slice(0, 5)
       .map(item => ({ id: item.id, title: item.title, upvoteCount: item.upvoteCount }));
   }
@@ -210,7 +246,7 @@ class DB {
 
   upvoteQuestion(id, userId) {
     const key = `${userId}_${id}`;
-    const q = this.state.questions.find(q => q.id === id);
+    const q = this.state.questions.find(q => q.id === id && this._isActive(q));
     if (!q) return { success: false, upvoted: false, count: 0 };
     
     const idx = this.state.upvotedQuestions.indexOf(key);
@@ -235,11 +271,12 @@ class DB {
   }
 
   isFavorited(questionId, userId) {
-    return this.state.favorites.some(f => f.questionId === questionId && f.userId === userId);
+    return this.state.favorites.some(f => f.questionId === questionId && f.userId === userId)
+      && this.state.questions.some(question => question.id === questionId && this._isActive(question));
   }
 
   createFavorite(questionId, userId) {
-    if (!this.state.questions.some(question => question.id === questionId)) {
+    if (!this.state.questions.some(question => question.id === questionId && this._isActive(question))) {
       return { success: false, status: 404, message: '问题不存在' };
     }
     if (this.state.favorites.find(f => f.questionId === questionId && f.userId === userId)) {
@@ -265,7 +302,7 @@ class DB {
   // 回答
   getAnswers(questionId, userId = null) {
     return this.state.answers
-      .filter(a => a.questionId === questionId)
+      .filter(a => this._isActive(a) && a.questionId === questionId)
       .map(a => {
         const author = this.state.users.find(u => u.id === a.authorId);
         const q = this.state.questions.find(q => q.id === questionId);
@@ -297,7 +334,7 @@ class DB {
 
   upvoteAnswer(id, userId) {
     const key = `${userId}_${id}`;
-    const a = this.state.answers.find(a => a.id === id);
+    const a = this.state.answers.find(a => a.id === id && this._isActive(a));
     if (!a) return { success: false, upvoted: false, count: 0 };
     
     const idx = this.state.upvotedAnswers.indexOf(key);
@@ -325,7 +362,7 @@ class DB {
   getComments(answerId) {
     if (!this.state.comments) this.state.comments = [];
     return this.state.comments
-      .filter(c => c.answerId === answerId)
+      .filter(c => this._isActive(c) && c.answerId === answerId)
       .map(c => {
         const author = this.state.users.find(u => u.id === c.authorId);
         return {
@@ -360,62 +397,73 @@ class DB {
 
   deleteComment(id, userId) {
     if (!this.state.comments) this.state.comments = [];
-    const idx = this.state.comments.findIndex(c => c.id === id);
+    const idx = this.state.comments.findIndex(c => c.id === id && this._isActive(c));
     if (idx < 0) return { success: false, status: 404, message: '评论不存在' };
     const comment = this.state.comments[idx];
     
     const isCommentAuthor = comment.authorId === userId;
-    const answer = this.state.answers.find(a => a.id === comment.answerId);
+    const answer = this.state.answers.find(a => a.id === comment.answerId && this._isActive(a));
     const isAnswerAuthor = answer?.authorId === userId;
     
     if (!isCommentAuthor && !isAnswerAuthor) {
       return { success: false, status: 403, message: '无权删除此评论' };
     }
     
-    this.state.comments.splice(idx, 1);
+    const reason = '用户主动删除评论';
+    this._softDelete(comment, { actorId: userId, reason });
+    this._appendAudit({
+      action: 'content.soft_delete', actorId: userId, targetType: 'comment',
+      targetId: comment.id, ownerId: comment.authorId, reason,
+    });
     this._save();
     return { success: true, message: '删除成功' };
   }
 
   // 删除问题
   deleteQuestion(id, userId) {
-    const idx = this.state.questions.findIndex(q => q.id === id);
+    const idx = this.state.questions.findIndex(q => q.id === id && this._isActive(q));
     if (idx < 0) return { success: false, status: 404, message: '问题不存在' };
     const question = this.state.questions[idx];
     if (question.authorId !== userId) return { success: false, status: 403, message: '只能删除自己的问题' };
     
-    // 删除相关回答
-    this.state.answers = this.state.answers.filter(a => a.questionId !== id);
-    
-    // 删除相关收藏
-    this.state.favorites = this.state.favorites.filter(f => f.questionId !== id);
-    
-    // 删除相关点赞
-    this.state.upvotedQuestions = this.state.upvotedQuestions.filter(k => !k.endsWith(`_${id}`));
-    
-    // 删除问题
-    this.state.questions.splice(idx, 1);
+    const reason = '用户主动删除问题';
+    const deletedAnswers = this.state.answers.filter(answer => answer.questionId === id && this._isActive(answer));
+    const answerIds = new Set(deletedAnswers.map(answer => answer.id));
+    const deletedComments = this.state.comments.filter(comment => answerIds.has(comment.answerId) && this._isActive(comment));
+    this._softDelete(question, { actorId: userId, reason });
+    deletedAnswers.forEach(answer => this._softDelete(answer, {
+      actorId: userId, reason: '所属问题已删除', cascadeFrom: id,
+    }));
+    deletedComments.forEach(comment => this._softDelete(comment, {
+      actorId: userId, reason: '所属问题已删除', cascadeFrom: id,
+    }));
+    this._appendAudit({
+      action: 'content.soft_delete', actorId: userId, targetType: 'question',
+      targetId: question.id, ownerId: question.authorId, reason,
+      metadata: { cascadedAnswers: deletedAnswers.length, cascadedComments: deletedComments.length },
+    });
     this._save();
     return { success: true, message: '删除成功' };
   }
 
   // 删除回答
   deleteAnswer(id, userId) {
-    const idx = this.state.answers.findIndex(a => a.id === id);
+    const idx = this.state.answers.findIndex(a => a.id === id && this._isActive(a));
     if (idx < 0) return { success: false, status: 404, message: '回答不存在' };
     const answer = this.state.answers[idx];
     if (answer.authorId !== userId) return { success: false, status: 403, message: '只能删除自己的回答' };
     
-    // 删除相关评论
-    if (this.state.comments) {
-      this.state.comments = this.state.comments.filter(c => c.answerId !== id);
-    }
-    
-    // 删除相关点赞
-    this.state.upvotedAnswers = this.state.upvotedAnswers.filter(k => !k.endsWith(`_${id}`));
-    
-    // 删除回答
-    this.state.answers.splice(idx, 1);
+    const reason = '用户主动删除回答';
+    const deletedComments = this.state.comments.filter(comment => comment.answerId === id && this._isActive(comment));
+    this._softDelete(answer, { actorId: userId, reason });
+    deletedComments.forEach(comment => this._softDelete(comment, {
+      actorId: userId, reason: '所属回答已删除', cascadeFrom: id,
+    }));
+    this._appendAudit({
+      action: 'content.soft_delete', actorId: userId, targetType: 'answer',
+      targetId: answer.id, ownerId: answer.authorId, reason,
+      metadata: { cascadedComments: deletedComments.length },
+    });
     this._save();
     return { success: true, message: '删除成功' };
   }
@@ -424,9 +472,9 @@ class DB {
   createReport(data) {
     if (!this.state.reports) this.state.reports = [];
     const targetExists = data.targetType === 'question'
-      ? this.state.questions.some(item => item.id === data.targetId)
+      ? this.state.questions.some(item => item.id === data.targetId && this._isActive(item))
       : data.targetType === 'answer'
-        ? this.state.answers.some(item => item.id === data.targetId)
+        ? this.state.answers.some(item => item.id === data.targetId && this._isActive(item))
         : false;
     if (!targetExists) return { success: false, status: 404, message: '举报对象不存在' };
     const duplicate = this.state.reports.find(report =>
@@ -486,8 +534,8 @@ class DB {
   getUserStats(userId) {
     const u = this.getUserById(userId);
     if (!u) return null;
-    const userQs = this.state.questions.filter(q => q.authorId === userId);
-    const userAs = this.state.answers.filter(a => a.authorId === userId);
+    const userQs = this.state.questions.filter(q => this._isActive(q) && q.authorId === userId);
+    const userAs = this.state.answers.filter(a => this._isActive(a) && a.authorId === userId);
     const qUpvotes = userQs.reduce((s, q) => s + (q.upvoteCount || 0), 0);
     const aUpvotes = userAs.reduce((s, a) => s + (a.upvoteCount || 0), 0);
     const totalViews = userQs.reduce((s, q) => s + (q.viewCount || 0), 0);
@@ -536,7 +584,7 @@ class DB {
 
   // 获取今日精选问题
   getDailyQuestion() {
-    const questions = this.state.questions
+    const questions = this.state.questions.filter(question => this._isActive(question))
     if (questions.length === 0) return null
     const dayOfYear = Math.floor((new Date() - new Date(new Date().getFullYear(), 0, 0)) / 86400000)
     const idx = dayOfYear % questions.length
@@ -555,7 +603,7 @@ class DB {
   // 热门话题标签
   getHotTags(limit = 10) {
     const tagCount = {}
-    this.state.questions.forEach(q => {
+    this.state.questions.filter(question => this._isActive(question)).forEach(q => {
       q.tags?.forEach(tag => {
         tagCount[tag] = (tagCount[tag] || 0) + 1
       })
@@ -592,6 +640,30 @@ class DB {
     this.state.notifications.push(n);
     this._save();
     return n;
+  }
+
+  getAuditLog({ limit = 50, action, targetType } = {}) {
+    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+    return this.state.auditLog
+      .filter(entry => !action || entry.action === action)
+      .filter(entry => !targetType || entry.targetType === targetType)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, safeLimit);
+  }
+
+  getDeletedContent({ limit = 50, targetType } = {}) {
+    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+    const collections = [
+      ['question', this.state.questions],
+      ['answer', this.state.answers],
+      ['comment', this.state.comments],
+    ];
+    return collections
+      .flatMap(([type, records]) => records
+        .filter(record => record.deletedAt && (!targetType || targetType === type))
+        .map(record => ({ type, ...record })))
+      .sort((a, b) => new Date(b.deletedAt) - new Date(a.deletedAt))
+      .slice(0, safeLimit);
   }
 
   // ==================== 发布限制系统 ====================

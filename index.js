@@ -34,6 +34,7 @@ import answersRouter from './answers.js';
 import usersRouter from './users.js';
 import notificationsRouter from './notifications.js';
 import commentsRouter from './comments.js';
+import adminRouter from './admin.js';
 
 app.use('/api/categories', categoriesRouter);
 app.use('/api/questions', questionsRouter);
@@ -41,6 +42,7 @@ app.use('/api/answers', answersRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/comments', commentsRouter);
+app.use('/api/admin', adminRouter);
 
 // 健康检查
 app.get('/api/health', (req, res) => {

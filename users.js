@@ -109,7 +109,7 @@ router.get('/:id', (req, res) => {
   
   // 获取用户的问题
   const questions = db.state.questions
-    .filter(q => q.authorId === req.params.id)
+    .filter(q => !q.deletedAt && q.authorId === req.params.id)
     .map(q => ({
       id: q.id,
       title: q.title,
@@ -123,7 +123,8 @@ router.get('/:id', (req, res) => {
 
   // 获取用户的回答（需要关联问题标题）
   const answers = db.state.answers
-    .filter(a => a.authorId === req.params.id)
+    .filter(a => !a.deletedAt && a.authorId === req.params.id)
+    .filter(a => db.state.questions.some(q => q.id === a.questionId && !q.deletedAt))
     .map(a => {
       const question = db.state.questions.find(q => q.id === a.questionId);
       return {
@@ -142,7 +143,8 @@ router.get('/:id', (req, res) => {
   // 获取用户的评论
   const comments = db.state.comments
     ? db.state.comments
-        .filter(c => c.authorId === req.params.id)
+        .filter(c => !c.deletedAt && c.authorId === req.params.id)
+        .filter(c => db.state.answers.some(a => a.id === c.answerId && !a.deletedAt))
         .map(c => {
           const answer = db.state.answers.find(a => a.id === c.answerId);
           const question = answer ? db.state.questions.find(q => q.id === answer.questionId) : null;

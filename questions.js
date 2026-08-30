@@ -99,6 +99,7 @@ router.post('/', requireAuth, (req, res) => {
 router.post('/:id/upvote', requireAuth, (req, res) => {
   const db = getDB();
   const result = db.upvoteQuestion(req.params.id, req.auth.userId);
+  if (!result.success) return res.status(404).json({ success: false, message: '问题不存在' });
   res.json({ 
     success: result.success, 
     data: { upvoted: result.upvoted, count: result.count },

@@ -43,7 +43,7 @@ router.post('/', requireAuth, (req, res) => {
   }
 
   // 5. 检查回答是否存在
-  const answer = db.state.answers.find(a => a.id === answerId);
+  const answer = db.state.answers.find(a => a.id === answerId && !a.deletedAt);
   if (!answer) {
     return res.status(404).json({ success: false, message: '回答不存在' });
   }
