@@ -20,12 +20,12 @@ app.use((req, res, next) => {
 });
 
 // 路由
-import categoriesRouter from './routes/categories.js';
-import questionsRouter from './routes/questions.js';
-import answersRouter from './routes/answers.js';
-import usersRouter from './routes/users.js';
-import notificationsRouter from './routes/notifications.js';
-import commentsRouter from './routes/comments.js';
+import categoriesRouter from './categories.js';
+import questionsRouter from './questions.js';
+import answersRouter from './answers.js';
+import usersRouter from './users.js';
+import notificationsRouter from './notifications.js';
+import commentsRouter from './comments.js';
 
 app.use('/api/categories', categoriesRouter);
 app.use('/api/questions', questionsRouter);

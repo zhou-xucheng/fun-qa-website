@@ -1,8 +1,8 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { Heart } from 'lucide-react'
-import { DAILY_WISDOMS, APP_INFO } from '../utils/constants.js'
-import { getDayOfYear } from '../utils/helpers.js'
+import { DAILY_WISDOMS, APP_INFO } from './constants.js'
+import { getDayOfYear } from './helpers.js'
 
 export default function Footer() {
   const wisdom = DAILY_WISDOMS[getDayOfYear() % DAILY_WISDOMS.length]

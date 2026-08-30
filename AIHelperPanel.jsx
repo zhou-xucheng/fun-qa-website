@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Bot, Lightbulb, Tag, Sparkles, RefreshCw } from 'lucide-react'
-import { aiHelper } from '../utils/aiHelper'
-import { moderation } from '../utils/moderation'
+import { aiHelper } from './aiHelper'
+import { moderation } from './moderation'
 
 function ContentCheckBadge({ check }) {
   const getStyle = () => {

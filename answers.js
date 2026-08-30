@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { getDB } from '../db.js';
-import { requireAuth, optionalAuth } from '../auth.js';
-import { validateContent, moderateContent } from '../validator.js';
+import { getDB } from './db.js';
+import { requireAuth, optionalAuth } from './auth.js';
+import { validateContent, moderateContent } from './validator.js';
 const router = Router();
 
 // 按问题获取回答

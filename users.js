@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { getDB } from '../db.js';
-import { signToken, requireAuth } from '../auth.js';
+import { getDB } from './db.js';
+import { signToken, requireAuth } from './auth.js';
 import bcrypt from 'bcryptjs';
-import { validateUsername } from '../validator.js';
+import { validateUsername } from './validator.js';
 const router = Router();
 
 // 快速登录（支持游客浏览，仅发布时需要验证）

@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { API_CONFIG, STORAGE_KEYS } from '../config.js'
+import { API_CONFIG, STORAGE_KEYS } from './config.js'
 
 const http = axios.create({
   baseURL: API_CONFIG.BASE_URL,

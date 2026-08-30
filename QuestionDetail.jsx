@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { ThumbsUp, MessageCircle, Share2, Flag, ArrowLeft, Send, Clock, Eye, Bookmark, BookmarkCheck, Sparkles, CheckCircle, Trophy, Filter, MessageSquare, Trash2 } from 'lucide-react'
-import { api, authStore } from '../utils/api.js'
-import { FUNNY_ANSWERS, getCategoryConfig } from '../utils/constants.js'
-import { copyToClipboard, formatNumber } from '../utils/helpers.js'
-import { moderation } from '../utils/moderation'
-import { validateContent } from '../utils/validator.js'
+import { api, authStore } from './clientApi.js'
+import { FUNNY_ANSWERS, getCategoryConfig } from './constants.js'
+import { copyToClipboard, formatNumber } from './helpers.js'
+import { moderation } from './moderation'
+import { validateContent } from './validator.js'
 
 const SORT_OPTIONS = [
   { value: 'votes', label: '点赞最多', icon: ThumbsUp },

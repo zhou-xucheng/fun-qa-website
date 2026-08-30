@@ -1,15 +1,15 @@
 import { Routes, Route, useNavigate } from 'react-router-dom'
 import { lazy, Suspense, useState, useEffect } from 'react'
-import Header from './components/Header'
-import Footer from './components/Footer'
-import HomeSkeleton from './components/Skeleton.jsx'
-import { useTheme } from './hooks/useTheme'
+import Header from './Header'
+import Footer from './Footer'
+import HomeSkeleton from './Skeleton.jsx'
+import { useTheme } from './useTheme'
 
 // 路由懒加载
-const Home = lazy(() => import('./pages/Home'))
-const QuestionDetail = lazy(() => import('./pages/QuestionDetail'))
-const AskQuestion = lazy(() => import('./pages/AskQuestion'))
-const UserProfile = lazy(() => import('./pages/UserProfile'))
+const Home = lazy(() => import('./Home'))
+const QuestionDetail = lazy(() => import('./QuestionDetail'))
+const AskQuestion = lazy(() => import('./AskQuestion'))
+const UserProfile = lazy(() => import('./UserProfile'))
 
 // 懒加载兜底
 const PageLoader = () => (

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Bell, Check, ThumbsUp, MessageCircle, Award, X } from 'lucide-react'
-import { api, authStore } from '../utils/api.js'
+import { api, authStore } from './clientApi.js'
 
 const TYPE_CONFIG = {
   upvote: { icon: ThumbsUp, color: 'neon-pink', label: '赞' },

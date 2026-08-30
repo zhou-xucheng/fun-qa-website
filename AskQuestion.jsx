@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { ArrowLeft, Send, Lightbulb, AlertCircle, X, Hash } from 'lucide-react'
-import { api, authStore } from '../utils/api.js'
-import AIHelperPanel from '../components/AIHelperPanel'
-import { moderation } from '../utils/moderation'
-import { validateTitle, validateContent } from '../utils/validator.js'
+import { api, authStore } from './clientApi.js'
+import AIHelperPanel from './AIHelperPanel'
+import { moderation } from './moderation'
+import { validateTitle, validateContent } from './validator.js'
 
 const TIPS = [
   "问题越沙雕，答案越精彩",

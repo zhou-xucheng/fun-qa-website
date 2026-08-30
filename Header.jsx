@@ -2,9 +2,9 @@ import { useState, useRef, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Home, MessageCircle, Bell, User, LogIn, Menu, X, Search, Plus, ChevronDown, LogOut, Sun, Moon } from 'lucide-react'
 import NotificationCenter from './NotificationCenter'
-import { authStore, api } from '../utils/api.js'
-import { APP_INFO } from '../utils/constants.js'
-import { useTheme } from '../hooks/useTheme'
+import { authStore, api } from './clientApi.js'
+import { APP_INFO } from './constants.js'
+import { useTheme } from './useTheme'
 
 export default function Header() {
   const navigate = useNavigate()

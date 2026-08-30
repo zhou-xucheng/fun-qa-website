@@ -1,8 +1,8 @@
+@import url('https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-@import url('https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap');
 
 :root {
   --neon-pink: #ff2d78;
@@ -391,9 +391,9 @@ body {
   text-shadow: none !important;
   filter: contrast(1.5);
 }
-.high-contrast .bg-neon-pink/10 { background-color: #ff2d78 !important; }
-.high-contrast .bg-neon-cyan/10 { background-color: #00f5d4 !important; }
-.high-contrast .bg-neon-purple/10 { background-color: #9b5de5 !important; }
+.high-contrast .bg-neon-pink\/10 { background-color: #ff2d78 !important; }
+.high-contrast .bg-neon-cyan\/10 { background-color: #00f5d4 !important; }
+.high-contrast .bg-neon-purple\/10 { background-color: #9b5de5 !important; }
 
 a:focus-visible,
 button:focus-visible,

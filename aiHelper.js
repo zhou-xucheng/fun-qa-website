@@ -5,8 +5,17 @@
  * 包含智能问答建议、自动分类、内容摘要等功能
  */
 
-import { CATEGORIES } from './constants'
-import { ALL_QUESTIONS, TAGS } from '../data/questions'
+import { CATEGORIES } from './constants.js'
+
+// V2 第一阶段暂不把规则建议伪装成在线 AI。相关问题由后端提供，
+// 此处只保留本地规则助手需要的可解释标签词典。
+const ALL_QUESTIONS = []
+const TAGS = {
+  community: ['提问', '回答', '讨论', '经验'],
+  work: ['职场', '工作', '同事', '领导'],
+  life: ['生活', '兴趣', '成长', '关系'],
+  tech: ['技术', 'AI', '编程', '产品'],
+}
 
 export const aiHelper = {
   generateSuggestions: (questionText, limit = 3) => {

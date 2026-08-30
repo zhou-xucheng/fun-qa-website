@@ -20,7 +20,7 @@ export default defineConfig({
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],
           lucide: ['lucide-react'],
-          utils: ['./src/utils/api.js', './src/utils/helpers.js']
+          utils: ['./clientApi.js', './helpers.js']
         }
       }
     },
@@ -30,7 +30,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src')
+      '@': path.resolve(__dirname, '.')
     }
   }
 })

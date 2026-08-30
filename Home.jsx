@@ -1,17 +1,17 @@
 import { useState, useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Eye, ThumbsUp, Clock, Flame, Search, X, RefreshCw, Dice1, Sparkles, Brain, Share2, Trophy } from 'lucide-react'
-import { api } from '../utils/api.js'
-import HomeSkeleton from '../components/Skeleton.jsx'
-import Highlight from '../components/Highlight'
+import { api } from './clientApi.js'
+import HomeSkeleton from './Skeleton.jsx'
+import Highlight from './Highlight'
 import {
   BANNER_QUOTES, MOYU_QUOTES, LEAVE_TEMPLATES, VERSAILLES_TEMPLATES,
   TOXIC_QUOTES, DICE_CHALLENGES, LUCK_TEST_QUESTIONS,
   CATEGORIES, getCategoryConfig, FUNNY_EMOJIS, USER_AVATARS,
   FUNNY_ANSWERS, getLuckResult
-} from '../utils/constants.js'
-import { pickRandom, copyToClipboard } from '../utils/helpers.js'
-import { STORAGE_KEYS } from '../config.js'
+} from './constants.js'
+import { pickRandom, copyToClipboard } from './helpers.js'
+import { STORAGE_KEYS } from './config.js'
 
 function DailyQuestionCard({ question }) {
   if (!question) return null

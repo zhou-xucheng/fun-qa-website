@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft, MessageCircle, ThumbsUp, Calendar, Clock, TrendingUp, User, Share2, Star, Award, Sparkles } from 'lucide-react'
-import { api, authStore } from '../utils/api.js'
-import { copyToClipboard } from '../utils/helpers.js'
+import { api, authStore } from './clientApi.js'
+import { copyToClipboard } from './helpers.js'
 
 const LEVEL_COLORS = ['text-gray-400', 'text-amber-400', 'text-orange-400', 'text-blue-400', 'text-purple-400', 'text-yellow-400']
 const LEVEL_ICONS = ['🌱', '⭐', '🔥', '💎', '🏆', '👑']

@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { getDB } from '../db.js';
-import { requireAuth } from '../auth.js';
+import { getDB } from './db.js';
+import { requireAuth } from './auth.js';
 const router = Router();
 
 router.get('/', requireAuth, (req, res) => {
