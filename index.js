@@ -1,13 +1,21 @@
 import express from 'express';
 import cors from 'cors';
 import { getDB } from './db.js';
-import { signToken, requireAuth } from './auth.js';
 
 const app = express();
-const PORT = process.env.PORT || 3019;
+const PORT = Number(process.env.PORT) || 3019;
+const CORS_ORIGIN = process.env.CORS_ORIGIN || (process.env.NODE_ENV === 'production' ? '' : '*');
+const BODY_LIMIT = process.env.BODY_LIMIT || '256kb';
+const database = getDB();
 
-app.use(cors());
-app.use(express.json());
+app.disable('x-powered-by');
+app.use(cors({
+  origin: CORS_ORIGIN === '*' ? true : CORS_ORIGIN.split(',').map(origin => origin.trim()).filter(Boolean),
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  maxAge: 86400,
+}));
+app.use(express.json({ limit: BODY_LIMIT }));
 
 // 中间件
 app.use((req, res, next) => {
@@ -36,13 +44,17 @@ app.use('/api/comments', commentsRouter);
 
 // 健康检查
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', service: 'fun-qa-backend', timestamp: new Date().toISOString() });
+  res.json({
+    status: 'ok',
+    service: 'fun-qa-backend',
+    timestamp: new Date().toISOString(),
+    dataStore: 'single-process-file',
+  });
 });
 
 // 统计
 app.get('/api/stats', (req, res) => {
-  const db = getDB();
-  res.json({ success: true, data: db.getStats() });
+  res.json({ success: true, data: database.getStats() });
 });
 
 // 排行榜
@@ -72,6 +84,18 @@ app.get('/api/hot-tags', (req, res) => {
 // 404
 app.use((req, res) => {
   res.status(404).json({ success: false, message: '接口不存在' });
+});
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error?.type === 'entity.too.large') {
+    return res.status(413).json({ success: false, message: '请求内容过大' });
+  }
+  if (error?.type === 'entity.parse.failed') {
+    return res.status(400).json({ success: false, message: '请求 JSON 格式错误' });
+  }
+  console.error('[api.error]', error);
+  return res.status(500).json({ success: false, message: '服务器内部错误' });
 });
 
 app.listen(PORT, () => {

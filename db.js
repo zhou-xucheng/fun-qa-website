@@ -5,8 +5,10 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DATA_DIR = path.join(__dirname, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'fun-qa-data.json');
+const DATA_FILE = process.env.DATA_FILE
+  ? path.resolve(process.env.DATA_FILE)
+  : path.join(__dirname, 'data', 'fun-qa-data.json');
+const DATA_DIR = path.dirname(DATA_FILE);
 
 const DEFAULT_DATA = {
   users: [
@@ -78,15 +80,17 @@ class DB {
         this.state = JSON.parse(JSON.stringify(DEFAULT_DATA));
         this._save();
       }
-    } catch {
-      this.state = JSON.parse(JSON.stringify(DEFAULT_DATA));
+    } catch (error) {
+      throw new Error(`数据文件加载失败，已停止启动以避免覆盖原数据: ${error.message}`);
     }
   }
 
   _save() {
     try {
       if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(DATA_FILE, JSON.stringify(this.state, null, 2), 'utf8');
+      const temporaryFile = `${DATA_FILE}.${process.pid}.tmp`;
+      fs.writeFileSync(temporaryFile, JSON.stringify(this.state, null, 2), 'utf8');
+      fs.renameSync(temporaryFile, DATA_FILE);
     } catch (e) { console.error('Save error:', e.message); }
   }
 
@@ -235,12 +239,17 @@ class DB {
   }
 
   createFavorite(questionId, userId) {
-    if (this.state.favorites.find(f => f.questionId === questionId && f.userId === userId)) return false;
+    if (!this.state.questions.some(question => question.id === questionId)) {
+      return { success: false, status: 404, message: '问题不存在' };
+    }
+    if (this.state.favorites.find(f => f.questionId === questionId && f.userId === userId)) {
+      return { success: true, created: false, message: '已收藏' };
+    }
     this.state.favorites.push({ questionId, userId, createdAt: new Date().toISOString() });
     const q = this.state.questions.find(q => q.id === questionId);
     if (q) q.favoriteCount++;
     this._save();
-    return true;
+    return { success: true, created: true, message: '收藏成功' };
   }
 
   removeFavorite(questionId, userId) {
@@ -352,7 +361,7 @@ class DB {
   deleteComment(id, userId) {
     if (!this.state.comments) this.state.comments = [];
     const idx = this.state.comments.findIndex(c => c.id === id);
-    if (idx < 0) return { success: false, message: '评论不存在' };
+    if (idx < 0) return { success: false, status: 404, message: '评论不存在' };
     const comment = this.state.comments[idx];
     
     const isCommentAuthor = comment.authorId === userId;
@@ -360,7 +369,7 @@ class DB {
     const isAnswerAuthor = answer?.authorId === userId;
     
     if (!isCommentAuthor && !isAnswerAuthor) {
-      return { success: false, message: '无权删除此评论' };
+      return { success: false, status: 403, message: '无权删除此评论' };
     }
     
     this.state.comments.splice(idx, 1);
@@ -371,9 +380,9 @@ class DB {
   // 删除问题
   deleteQuestion(id, userId) {
     const idx = this.state.questions.findIndex(q => q.id === id);
-    if (idx < 0) return { success: false, message: '问题不存在' };
+    if (idx < 0) return { success: false, status: 404, message: '问题不存在' };
     const question = this.state.questions[idx];
-    if (question.authorId !== userId) return { success: false, message: '只能删除自己的问题' };
+    if (question.authorId !== userId) return { success: false, status: 403, message: '只能删除自己的问题' };
     
     // 删除相关回答
     this.state.answers = this.state.answers.filter(a => a.questionId !== id);
@@ -393,9 +402,9 @@ class DB {
   // 删除回答
   deleteAnswer(id, userId) {
     const idx = this.state.answers.findIndex(a => a.id === id);
-    if (idx < 0) return { success: false, message: '回答不存在' };
+    if (idx < 0) return { success: false, status: 404, message: '回答不存在' };
     const answer = this.state.answers[idx];
-    if (answer.authorId !== userId) return { success: false, message: '只能删除自己的回答' };
+    if (answer.authorId !== userId) return { success: false, status: 403, message: '只能删除自己的回答' };
     
     // 删除相关评论
     if (this.state.comments) {
@@ -414,6 +423,19 @@ class DB {
   // 举报
   createReport(data) {
     if (!this.state.reports) this.state.reports = [];
+    const targetExists = data.targetType === 'question'
+      ? this.state.questions.some(item => item.id === data.targetId)
+      : data.targetType === 'answer'
+        ? this.state.answers.some(item => item.id === data.targetId)
+        : false;
+    if (!targetExists) return { success: false, status: 404, message: '举报对象不存在' };
+    const duplicate = this.state.reports.find(report =>
+      report.targetType === data.targetType &&
+      report.targetId === data.targetId &&
+      report.reporterId === data.reporterId &&
+      report.status === 'pending'
+    );
+    if (duplicate) return { success: false, status: 409, message: '该内容已举报，正在处理中' };
     const id = 'r' + Date.now();
     const report = {
       id,
@@ -426,7 +448,7 @@ class DB {
     };
     this.state.reports.push(report);
     this._save();
-    return report;
+    return { success: true, report };
   }
 
   // 用户
@@ -438,6 +460,13 @@ class DB {
   }
 
   getUserByUsername(username) {
+    const user = this.getUserRecordByUsername(username);
+    if (!user) return null;
+    const { password, ...safe } = user;
+    return safe;
+  }
+
+  getUserRecordByUsername(username) {
     return this.state.users.find(u => u.username === username) || null;
   }
 
@@ -532,7 +561,7 @@ class DB {
       })
     })
     return Object.entries(tagCount)
-      .map(([name, count]) => ({ name, count, trend: Math.floor(Math.random() * 30) - 10 }))
+      .map(([name, count]) => ({ name, count, trendStatus: 'not-measured' }))
       .sort((a, b) => b.count - a.count)
       .slice(0, limit)
   }

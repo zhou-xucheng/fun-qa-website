@@ -20,7 +20,7 @@ function ContentCheckBadge({ check }) {
     return '内容违规'
   }
   const getDesc = () => {
-    if (check.level === 'safe') return '✓ 您的内容符合社区规范'
+    if (check.level === 'safe') return '✓ 本地词表未命中；仍可能需要人工复核'
     if (check.level === 'warning') return '⚠️ 检测到敏感词，请修改'
     return '✗ 内容包含违规内容，请修改'
   }
@@ -82,7 +82,7 @@ export default function AIHelperPanel({ questionText, onCategoryChange, onTagsCh
       >
         <div className="flex items-center gap-2">
           <Bot size={18} className="neon-text-cyan" />
-          <h3 className="font-black text-sm neon-text-cyan">AI 智能助手</h3>
+          <h3 className="font-black text-sm neon-text-cyan">规则辅助工具</h3>
         </div>
         <span className="text-xs text-gray-500">{expanded ? '收起' : '展开'}</span>
       </button>
@@ -95,9 +95,9 @@ export default function AIHelperPanel({ questionText, onCategoryChange, onTagsCh
             <div className="p-3 rounded-xl bg-dark-lighter border border-neon-purple/30">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs text-gray-500 flex items-center gap-1">
-                  <Lightbulb size={12} /> 智能分类
+                  <Lightbulb size={12} /> 关键词分类建议
                 </span>
-                <span className="text-[10px] text-neon-cyan">置信度 {autoCategory.confidence}%</span>
+                <span className="text-[10px] text-neon-cyan">命中 {autoCategory.matchedKeywordCount} 个关键词</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold neon-text-purple">{autoCategory.categoryName}</span>

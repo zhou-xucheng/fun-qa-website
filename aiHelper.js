@@ -72,7 +72,8 @@ export const aiHelper = {
     return {
       category: bestCategory,
       categoryName: CATEGORIES[bestCategory]?.name || '技术开发',
-      confidence: Math.min(100, maxScore * 10)
+      matchedKeywordCount: maxScore,
+      method: 'local-keyword-rules'
     }
   },
 

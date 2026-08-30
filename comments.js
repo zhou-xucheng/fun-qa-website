@@ -77,7 +77,7 @@ router.delete('/:id', requireAuth, (req, res) => {
   const db = getDB();
   const result = db.deleteComment(req.params.id, req.auth.userId);
   if (!result.success) {
-    return res.status(400).json({ success: false, message: result.message });
+    return res.status(result.status || 400).json({ success: false, message: result.message });
   }
   res.json({ success: true, message: result.message });
 });

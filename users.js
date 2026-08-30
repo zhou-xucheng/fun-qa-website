@@ -7,6 +7,9 @@ const router = Router();
 
 // 快速登录（支持游客浏览，仅发布时需要验证）
 router.post('/quick-login', async (req, res) => {
+  if (process.env.ALLOW_QUICK_LOGIN !== 'true') {
+    return res.status(403).json({ success: false, message: '快速登录仅用于显式开启的本地演示环境' });
+  }
   const db = getDB();
   const { username } = req.body;
 
@@ -19,9 +22,12 @@ router.post('/quick-login', async (req, res) => {
   const trimmedUsername = username.trim();
 
   // 检查用户名是否已被使用
-  if (db.getUserByUsername(trimmedUsername)) {
-    // 如果已存在，直接登录
-    const existingUser = db.getUserByUsername(trimmedUsername);
+  const existingRecord = db.getUserRecordByUsername(trimmedUsername);
+  if (existingRecord) {
+    if (existingRecord.password) {
+      return res.status(409).json({ success: false, message: '该用户名已设置密码，请使用密码登录' });
+    }
+    const existingUser = db.getUserById(existingRecord.id);
     const token = await signToken({ userId: existingUser.id, username: existingUser.username });
     return res.json({ success: true, data: { user: existingUser, token } });
   }
@@ -44,17 +50,20 @@ router.post('/register', async (req, res) => {
   }
 
   const trimmedUsername = username.trim();
+  if (typeof password !== 'string' || password.length < 8 || password.length > 72) {
+    return res.status(400).json({ success: false, message: '密码长度必须为 8–72 个字符' });
+  }
 
   // 检查用户名是否已被使用
-  if (db.getUserByUsername(trimmedUsername)) {
+  if (db.getUserRecordByUsername(trimmedUsername)) {
     return res.status(400).json({ success: false, message: '用户名已被使用，请换一个' });
   }
 
   // 创建用户
-  const hashed = password ? await bcrypt.hash(password, 10) : '';
+  const hashed = await bcrypt.hash(password, 10);
   const user = db.createUser(trimmedUsername, hashed);
   const token = await signToken({ userId: user.id, username: user.username });
-  res.json({ success: true, data: { user, token } });
+  res.status(201).json({ success: true, data: { user, token } });
 });
 
 // 登录
@@ -68,14 +77,15 @@ router.post('/login', async (req, res) => {
     return res.status(400).json({ success: false, message: validation.message });
   }
 
-  const user = db.getUserByUsername(username?.trim());
-  if (!user) return res.status(401).json({ success: false, message: '用户名或密码错误' });
-
-  if (user.password && password) {
-    const ok = await bcrypt.compare(password, user.password);
-    if (!ok) return res.status(401).json({ success: false, message: '用户名或密码错误' });
+  const userRecord = db.getUserRecordByUsername(username?.trim());
+  if (!userRecord?.password || typeof password !== 'string') {
+    return res.status(401).json({ success: false, message: '用户名或密码错误' });
   }
 
+  const ok = await bcrypt.compare(password, userRecord.password);
+  if (!ok) return res.status(401).json({ success: false, message: '用户名或密码错误' });
+
+  const user = db.getUserById(userRecord.id);
   const token = await signToken({ userId: user.id, username: user.username });
   res.json({ success: true, data: { user, token } });
 });

@@ -1,7 +1,14 @@
 import { SignJWT, jwtVerify } from 'jose';
 
-const SECRET = new TextEncoder().encode('fun-qa-secret-key-2025-henghengha');
-const EXPIRES = '7d';
+const configuredSecret = process.env.JWT_SECRET;
+if (!configuredSecret && process.env.NODE_ENV === 'production') {
+  throw new Error('JWT_SECRET is required in production');
+}
+if (!configuredSecret) {
+  console.warn('[security] JWT_SECRET 未配置，当前仅使用开发环境临时密钥');
+}
+const SECRET = new TextEncoder().encode(configuredSecret || 'development-only-change-me');
+const EXPIRES = process.env.JWT_EXPIRES_IN || '7d';
 
 export async function signToken(payload) {
   return new SignJWT(payload).setProtectedHeader({ alg: 'HS256' })

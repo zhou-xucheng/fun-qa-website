@@ -80,9 +80,7 @@ function HotTopicsRanking({ topics }) {
               </p>
               <p className="text-[10px] text-gray-600">{topic.count} 讨论</p>
             </div>
-            <span className={`text-[10px] ${topic.trend > 0 ? 'text-neon-cyan' : 'text-gray-600'}`}>
-              {topic.trend > 0 ? '+' + topic.trend + '%' : topic.trend + '%'}
-            </span>
+            <span className="text-[10px] text-gray-600">当前收录</span>
           </div>
         ))}
       </div>

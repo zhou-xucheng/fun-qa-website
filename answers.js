@@ -84,12 +84,17 @@ router.post('/:id/upvote', requireAuth, (req, res) => {
 router.post('/:id/report', requireAuth, (req, res) => {
   const db = getDB();
   const { reason } = req.body;
-  db.createReport({
+  const normalizedReason = typeof reason === 'string' ? reason.trim() : '';
+  if (normalizedReason.length < 4 || normalizedReason.length > 500) {
+    return res.status(400).json({ success: false, message: '举报原因需为 4–500 个字符' });
+  }
+  const result = db.createReport({
     targetType: 'answer',
     targetId: req.params.id,
     reporterId: req.auth.userId,
-    reason: reason || '未填写原因'
+    reason: normalizedReason
   });
+  if (!result.success) return res.status(result.status).json(result);
   res.json({ success: true, message: '举报已提交，我们会尽快处理' });
 });
 
@@ -98,7 +103,7 @@ router.delete('/:id', requireAuth, (req, res) => {
   const db = getDB();
   const result = db.deleteAnswer(req.params.id, req.auth.userId);
   if (!result.success) {
-    return res.status(400).json({ success: false, message: result.message });
+    return res.status(result.status || 400).json({ success: false, message: result.message });
   }
   res.json({ success: true, message: result.message });
 });

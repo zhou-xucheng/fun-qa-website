@@ -7,12 +7,13 @@ import { APP_INFO } from './constants.js'
 import { useTheme } from './useTheme'
 
 export default function Header() {
+  const quickLoginEnabled = import.meta.env.VITE_ALLOW_QUICK_LOGIN === 'true'
   const navigate = useNavigate()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [showLoginModal, setShowLoginModal] = useState(false)
-  const [loginMode, setLoginMode] = useState('quick') // 'quick' | 'login' | 'register'
+  const [loginMode, setLoginMode] = useState('login') // 'quick' | 'login' | 'register'
   const [loginData, setLoginData] = useState({ username: '', password: '' })
   const [loginError, setLoginError] = useState('')
   const [loginLoading, setLoginLoading] = useState(false)
@@ -169,7 +170,7 @@ export default function Header() {
                   )}
                 </div>
               ) : (
-                <button onClick={() => { setLoginMode('quick'); setShowLoginModal(true) }}
+                <button onClick={() => { setLoginMode('login'); setShowLoginModal(true) }}
                   className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 transition-all">
                   <LogIn size={18} />
                   <span className="hidden sm:inline">登录</span>
@@ -193,7 +194,7 @@ export default function Header() {
                   <Plus size={18} /> 发布整活
                 </Link>
                 {!isLoggedIn && (
-                  <button onClick={() => { setLoginMode('quick'); setShowLoginModal(true); setIsMenuOpen(false) }}
+                  <button onClick={() => { setLoginMode('login'); setShowLoginModal(true); setIsMenuOpen(false) }}
                     className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-white/5 text-gray-300">
                     <LogIn size={18} /> 登录
                   </button>
@@ -229,8 +230,11 @@ export default function Header() {
                 value={loginData.username}
                 onChange={e => setLoginData({ ...loginData, username: e.target.value })} />
               {loginMode !== 'quick' && (
-                <input type="password" placeholder="密码（可选）"
+                <input type="password" placeholder={loginMode === 'register' ? '密码（8–72 位）' : '密码'}
                   className="input-cyber w-full"
+                  minLength={loginMode === 'register' ? 8 : undefined}
+                  maxLength={72}
+                  required
                   value={loginData.password}
                   onChange={e => setLoginData({ ...loginData, password: e.target.value })} />
               )}
@@ -254,9 +258,11 @@ export default function Header() {
                   <button onClick={() => setLoginMode('register')} className="text-xs text-gray-500 hover:text-neon-cyan transition block w-full">
                     没有账号？立即注册 →
                   </button>
-                  <button onClick={() => setLoginMode('quick')} className="text-xs text-gray-600 hover:text-gray-400 transition block w-full">
-                    ← 快速入场
-                  </button>
+                  {quickLoginEnabled && (
+                    <button onClick={() => setLoginMode('quick')} className="text-xs text-gray-600 hover:text-gray-400 transition block w-full">
+                      ← 本地演示快速入场
+                    </button>
+                  )}
                 </>
               )}
               {loginMode === 'register' && (
