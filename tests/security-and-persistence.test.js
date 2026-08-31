@@ -313,17 +313,38 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     })
     assert.equal(pendingReports.status, 200)
     assert.equal(pendingReports.payload.data.length, 1)
-    const resolvedReport = await request(port, `/api/admin/reports/${pendingReports.payload.data[0].id}`, {
+    const reportId = pendingReports.payload.data[0].id
+    const missingResolutionNote = await request(port, `/api/admin/reports/${reportId}`, {
       method: 'PATCH', token: alice.payload.data.token,
-      body: { status: 'resolved', note: '集成测试：已人工复核' },
+      body: { status: 'resolved', note: '', expectedStatus: 'pending' },
+    })
+    assert.equal(missingResolutionNote.status, 400)
+    const missingReportPrecondition = await request(port, `/api/admin/reports/${reportId}`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { status: 'resolved', note: '集成测试人工复核' },
+    })
+    assert.equal(missingReportPrecondition.status, 428)
+    const resolvedReport = await request(port, `/api/admin/reports/${reportId}`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { status: 'resolved', note: '集成测试：已人工复核', expectedStatus: 'pending' },
     })
     assert.equal(resolvedReport.status, 200)
     assert.equal(resolvedReport.payload.data.status, 'resolved')
+    const staleResolution = await request(port, `/api/admin/reports/${reportId}`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { status: 'dismissed', note: '不得覆盖已有处理结论', expectedStatus: 'pending' },
+    })
+    assert.equal(staleResolution.status, 409)
     const audit = await request(port, '/api/admin/audit-log?targetType=question', {
       token: alice.payload.data.token,
     })
     assert.equal(audit.status, 200)
     assert.equal(audit.payload.data[0].targetId, questionId)
+    assert.deepEqual(audit.payload.data[0].metadata, {
+      reportId,
+      beforeStatus: 'pending',
+      afterStatus: 'resolved',
+    })
     const deletedContent = await request(port, '/api/admin/deleted-content?targetType=question', {
       token: alice.payload.data.token,
     })

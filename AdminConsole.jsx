@@ -63,11 +63,20 @@ export default function AdminConsole() {
     setWorkingId(report.id)
     setNotice('')
     try {
-      await api.resolveAdminReport(report.id, { status, note: notes[report.id] || '' })
+      await api.resolveAdminReport(report.id, {
+        status,
+        note: notes[report.id] || '',
+        expectedStatus: 'pending',
+      })
       setNotice(`举报已${status === 'resolved' ? '确认处理' : '驳回'}，操作已写入审计日志。`)
       await load()
     } catch (requestError) {
-      setError(requestError.response?.data?.message || '举报处理失败')
+      if (requestError.response?.status === 409) {
+        await load()
+        setError(requestError.response?.data?.message || '举报已被其他管理员处理')
+      } else {
+        setError(requestError.response?.data?.message || '举报处理失败')
+      }
     } finally {
       setWorkingId('')
     }
@@ -278,12 +287,13 @@ export default function AdminConsole() {
                               onChange={event => setNotes(current => ({ ...current, [report.id]: event.target.value }))}
                               placeholder="事实、规则条款或复核说明"
                               className="mt-1 w-full min-h-20 resize-y bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-sm outline-none focus:border-[#c64b21]" />
+                            <p className="mt-1 text-[11px] text-[#756e62]">至少 4 个字；事实、规则或复核依据会进入审计日志。</p>
                             <div className="mt-2 flex gap-2">
-                              <button disabled={workingId === report.id} onClick={() => resolveReport(report, 'resolved')}
+                              <button disabled={workingId === report.id || (notes[report.id] || '').trim().length < 4} onClick={() => resolveReport(report, 'resolved')}
                                 className="flex-1 inline-flex items-center justify-center gap-1 bg-[#1e1b16] text-[#fffaf1] px-3 py-2 text-xs font-bold disabled:opacity-50">
                                 <Check size={14} /> 确认处理
                               </button>
-                              <button disabled={workingId === report.id} onClick={() => resolveReport(report, 'dismissed')}
+                              <button disabled={workingId === report.id || (notes[report.id] || '').trim().length < 4} onClick={() => resolveReport(report, 'dismissed')}
                                 className="inline-flex items-center justify-center gap-1 border border-[#1e1b16] px-3 py-2 text-xs font-bold disabled:opacity-50">
                                 <CircleSlash size={14} /> 驳回
                               </button>

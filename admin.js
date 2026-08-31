@@ -54,6 +54,7 @@ router.patch('/reports/:id', (req, res) => {
   const result = getDB().resolveReport(req.params.id, {
     status: req.body?.status,
     note: req.body?.note,
+    expectedStatus: req.body?.expectedStatus,
     actorId: req.auth.userId,
   });
   if (!result.success) return res.status(result.status).json(result);

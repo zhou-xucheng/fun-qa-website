@@ -694,19 +694,31 @@ class DB {
       .slice(0, safeLimit);
   }
 
-  resolveReport(id, { status, actorId, note }) {
+  resolveReport(id, { status, actorId, note, expectedStatus }) {
     if (!['resolved', 'dismissed'].includes(status)) {
       return { success: false, status: 400, message: '举报状态必须是 resolved 或 dismissed' };
     }
     const report = this.state.reports.find(item => item.id === id);
     if (!report) return { success: false, status: 404, message: '举报不存在' };
+    if (expectedStatus !== 'pending') {
+      return { success: false, status: 428, message: '缺少举报状态前置条件，请刷新后再处理' };
+    }
     if (report.status !== 'pending') {
-      return { success: false, status: 409, message: '举报已经处理' };
+      return {
+        success: false,
+        status: 409,
+        message: '举报已被其他管理员处理，列表将刷新为最新状态',
+        currentStatus: report.status,
+      };
+    }
+    const resolutionNote = String(note || '').trim();
+    if (resolutionNote.length < 4 || resolutionNote.length > 500) {
+      return { success: false, status: 400, message: '处理备注需为 4–500 个字符' };
     }
     report.status = status;
     report.resolvedAt = new Date().toISOString();
     report.resolvedBy = actorId;
-    report.resolutionNote = String(note || '').trim().slice(0, 500);
+    report.resolutionNote = resolutionNote;
     this._appendAudit({
       action: `report.${status}`,
       actorId,
@@ -714,7 +726,7 @@ class DB {
       targetId: report.targetId,
       ownerId: report.reporterId,
       reason: report.resolutionNote || '管理员处理举报',
-      metadata: { reportId: report.id },
+      metadata: { reportId: report.id, beforeStatus: 'pending', afterStatus: status },
     });
     this._save();
     return { success: true, report };
