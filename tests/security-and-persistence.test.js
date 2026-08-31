@@ -108,6 +108,16 @@ test('accounts, ownership and reports remain protected and durable', async () =>
     assert.equal(bob.status, 201)
     assert.equal(JSON.stringify(alice.payload).includes('password'), false)
 
+    const malicious = await request(port, '/api/questions', {
+      method: 'POST', token: alice.payload.data.token,
+      body: {
+        title: '用于验证脚本注入拒绝的标题',
+        content: '这是一段足够长的内容<script>alert(1)</script>，必须由后端拒绝。',
+        categorySlug: 'life',
+      },
+    })
+    assert.equal(malicious.status, 400)
+
     const question = await request(port, '/api/questions', {
       method: 'POST',
       token: alice.payload.data.token,
@@ -145,6 +155,45 @@ test('accounts, ownership and reports remain protected and durable', async () =>
     for (const table of ['users', 'questions', 'answers', 'comments', 'tags', 'notifications', 'audits']) {
       assert.ok(tables.includes(table), `missing relational table ${table}`)
     }
+  } finally {
+    await stopServer(server)
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('API emits security headers and throttles repeated authentication attempts', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'fun-qa-rate-limit-test-'))
+  const databaseFile = join(directory, 'data.sqlite')
+  const port = 36500 + Math.floor(Math.random() * 400)
+  const server = startServer(port, databaseFile, {
+    RATE_LIMIT_MAX: '100',
+    AUTH_RATE_LIMIT_MAX: '2',
+    RATE_LIMIT_WINDOW_MS: '60000',
+  })
+
+  try {
+    await waitForHealth(port, server)
+    const health = await fetch(`http://127.0.0.1:${port}/api/health`)
+    assert.equal(health.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(health.headers.get('x-frame-options'), 'DENY')
+    assert.match(health.headers.get('content-security-policy'), /default-src 'none'/)
+    assert.equal(health.headers.get('referrer-policy'), 'no-referrer')
+
+    const attempts = []
+    for (let index = 0; index < 3; index += 1) {
+      attempts.push(await fetch(`http://127.0.0.1:${port}/api/users/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'missing_user', password: 'wrong-password' }),
+      }))
+    }
+    assert.notEqual(attempts[0].status, 429)
+    assert.notEqual(attempts[1].status, 429)
+    assert.equal(attempts[2].status, 429)
+    assert.equal(attempts[2].headers.get('ratelimit-limit'), '2')
+    assert.equal(attempts[2].headers.get('ratelimit-remaining'), '0')
+    assert.ok(Number(attempts[2].headers.get('retry-after')) > 0)
+    assert.equal((await attempts[2].json()).success, false)
   } finally {
     await stopServer(server)
     rmSync(directory, { recursive: true, force: true })

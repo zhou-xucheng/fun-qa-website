@@ -1,12 +1,19 @@
 import express from 'express';
 import cors from 'cors';
 import { getDB } from './db.js';
+import { createMemoryRateLimiter, httpSecurityHeaders } from './middleware/http-security.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3019;
 const CORS_ORIGIN = process.env.CORS_ORIGIN || (process.env.NODE_ENV === 'production' ? '' : '*');
 const BODY_LIMIT = process.env.BODY_LIMIT || '256kb';
+const RATE_LIMIT_WINDOW_MS = Number(process.env.RATE_LIMIT_WINDOW_MS) || 60_000;
+const RATE_LIMIT_MAX = Number(process.env.RATE_LIMIT_MAX) || 120;
+const AUTH_RATE_LIMIT_MAX = Number(process.env.AUTH_RATE_LIMIT_MAX) || 10;
 const database = getDB();
+
+const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
+if (Number.isInteger(trustProxyHops) && trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
 
 app.disable('x-powered-by');
 app.use(cors({
@@ -19,7 +26,19 @@ app.use(cors({
   ],
   maxAge: 86400,
 }));
+app.use(httpSecurityHeaders);
 app.use(express.json({ limit: BODY_LIMIT }));
+app.use('/api', createMemoryRateLimiter({
+  scope: 'api', windowMs: RATE_LIMIT_WINDOW_MS, max: RATE_LIMIT_MAX,
+}));
+app.use('/api/users', createMemoryRateLimiter({
+  scope: 'auth',
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  max: AUTH_RATE_LIMIT_MAX,
+  skip: req => req.method === 'OPTIONS'
+    || req.method !== 'POST'
+    || !['/register', '/login', '/quick-login'].includes(req.path),
+}));
 
 // 中间件
 app.use((req, res, next) => {
