@@ -3,6 +3,32 @@ import { requireAuth } from './auth.js';
 import { getDB } from './db.js';
 
 const router = Router();
+const MAX_AUDIT_EXPORT_ROWS = 1000;
+
+function csvCell(value) {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const protectedValue = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  return `"${protectedValue.replaceAll('"', '""')}"`;
+}
+
+function auditCsv(items) {
+  const columns = [
+    'id', 'created_at', 'action', 'target_type', 'target_id',
+    'actor_id', 'owner_id', 'reason', 'metadata_json',
+  ];
+  const rows = items.map(item => [
+    item.id,
+    item.createdAt,
+    item.action,
+    item.targetType,
+    item.targetId,
+    item.actorId,
+    item.ownerId,
+    item.reason,
+    JSON.stringify(item.metadata || {}),
+  ].map(csvCell).join(','));
+  return `\uFEFF${columns.map(csvCell).join(',')}\r\n${rows.join('\r\n')}${rows.length ? '\r\n' : ''}`;
+}
 
 function requireAdmin(req, res, next) {
   const db = getDB();
@@ -49,6 +75,31 @@ router.get('/audit-log', (req, res) => {
       hasMore: page.hasMore,
     },
   });
+});
+
+router.get('/audit-log/export', (req, res) => {
+  const requestedLimit = Number(req.query.limit);
+  const limit = Number.isInteger(requestedLimit)
+    ? Math.min(MAX_AUDIT_EXPORT_ROWS, Math.max(1, requestedLimit))
+    : MAX_AUDIT_EXPORT_ROWS;
+  const page = getDB().getAuditLogPage({
+    limit,
+    offset: 0,
+    action: req.query.action,
+    targetType: req.query.targetType,
+    maxLimit: MAX_AUDIT_EXPORT_ROWS,
+  });
+  const exported = page.items.length;
+  const truncated = exported < page.total;
+  const date = new Date().toISOString().slice(0, 10);
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="audit-log-${date}.csv"`,
+    'X-Audit-Total': String(page.total),
+    'X-Audit-Exported': String(exported),
+    'X-Audit-Truncated': String(truncated),
+  });
+  res.send(auditCsv(page.items));
 });
 
 router.get('/deleted-content', (req, res) => {

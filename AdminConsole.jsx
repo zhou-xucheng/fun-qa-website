@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   AlertTriangle, ArchiveRestore, Check, CircleSlash, Database, FileClock,
-  PencilLine, RefreshCw, ShieldCheck, Users, X,
+  Download, PencilLine, RefreshCw, ShieldCheck, Users, X,
 } from 'lucide-react'
 import { api } from './clientApi.js'
 
@@ -35,6 +35,7 @@ export default function AdminConsole() {
   const [editors, setEditors] = useState({})
   const [loading, setLoading] = useState(true)
   const [workingId, setWorkingId] = useState('')
+  const [exportingAudit, setExportingAudit] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -176,6 +177,33 @@ export default function AdminConsole() {
       setError(requestError.response?.data?.message || '内容修订失败')
     } finally {
       setWorkingId('')
+    }
+  }
+
+  const exportAuditLog = async () => {
+    setExportingAudit(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api.exportAdminAuditLog({
+        action: auditAction || undefined,
+        targetType: auditTargetType || undefined,
+      })
+      const url = URL.createObjectURL(result.blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `audit-log-${new Date().toISOString().slice(0, 10)}.csv`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      setNotice(
+        `已导出当前筛选 ${result.exported} / ${result.total} 条审计记录${result.truncated ? '；达到 1000 条上限，文件已截断' : ''}。CSV 含治理理由和内部 ID，请按私密数据保存。`,
+      )
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || '审计 CSV 导出失败')
+    } finally {
+      setExportingAudit(false)
     }
   }
 
@@ -373,6 +401,13 @@ export default function AdminConsole() {
                     </select>
                   </label>
                 </div>
+                <button type="button" onClick={exportAuditLog} disabled={exportingAudit}
+                  className="mt-3 inline-flex items-center gap-2 border-b border-[#1e1b16] pb-1 text-xs font-bold disabled:opacity-50">
+                  <Download size={14} /> {exportingAudit ? '正在导出…' : '导出当前筛选（最多 1000 条）'}
+                </button>
+                <p className="mt-2 text-[11px] leading-5 text-[#756e62]">
+                  导出文件含处理理由和内部 ID，仅限管理员私密留存；下载结果会明确显示总数、导出数和是否截断。
+                </p>
                 <ol className="mt-6 space-y-0">
                   {audits.map((audit, index) => (
                     <li key={audit.id} className="grid grid-cols-[2.2rem_1fr] gap-3 pb-6">

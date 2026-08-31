@@ -2,8 +2,26 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
+const clientRoutes = [
+  /^\/admin\/?$/,
+  /^\/ask\/?$/,
+  /^\/question\/[^/]+\/?$/,
+  /^\/user\/[^/]+\/?$/,
+]
+
+const clientRouteFallback = {
+  name: 'client-route-fallback',
+  configureServer(server) {
+    server.middlewares.use((request, response, next) => {
+      const pathname = new URL(request.url, 'http://localhost').pathname
+      if (clientRoutes.some(pattern => pattern.test(pathname))) request.url = '/'
+      next()
+    })
+  },
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [clientRouteFallback, react()],
   server: {
     port: 5182,
     host: true,

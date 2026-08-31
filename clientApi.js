@@ -75,6 +75,15 @@ export const api = {
   getAdminReports: params => http.get('/admin/reports', { params }).then(wrap),
   getAdminDeletedContent: params => http.get('/admin/deleted-content', { params }).then(wrap),
   getAdminAuditLog: params => http.get('/admin/audit-log', { params }).then(wrap),
+  exportAdminAuditLog: params => http.get('/admin/audit-log/export', {
+    params,
+    responseType: 'blob',
+  }).then(response => ({
+    blob: response.data,
+    total: Number(response.headers['x-audit-total'] || 0),
+    exported: Number(response.headers['x-audit-exported'] || 0),
+    truncated: response.headers['x-audit-truncated'] === 'true',
+  })),
   resolveAdminReport: (id, data) => http.patch(`/admin/reports/${id}`, data).then(wrap),
   restoreAdminContent: (targetType, id) => http.post(`/admin/deleted-content/${targetType}/${id}/restore`).then(wrap),
   getAdminContent: (targetType, id) => http.get(`/admin/content/${targetType}/${id}`).then(wrap),

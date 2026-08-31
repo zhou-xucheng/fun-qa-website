@@ -278,6 +278,10 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
       token: bob.payload.data.token,
     })
     assert.equal(forbiddenAudit.status, 403)
+    const forbiddenAuditExport = await request(port, '/api/admin/audit-log/export', {
+      token: bob.payload.data.token,
+    })
+    assert.equal(forbiddenAuditExport.status, 403)
 
     const deletion = await request(port, `/api/questions/${questionId}`, {
       method: 'DELETE', token: alice.payload.data.token,
@@ -326,7 +330,7 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     assert.equal(missingReportPrecondition.status, 428)
     const resolvedReport = await request(port, `/api/admin/reports/${reportId}`, {
       method: 'PATCH', token: alice.payload.data.token,
-      body: { status: 'resolved', note: '集成测试：已人工复核', expectedStatus: 'pending' },
+      body: { status: 'resolved', note: '=2+2 集成测试人工复核', expectedStatus: 'pending' },
     })
     assert.equal(resolvedReport.status, 200)
     assert.equal(resolvedReport.payload.data.status, 'resolved')
@@ -340,7 +344,7 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     })
     assert.equal(audit.status, 200)
     assert.equal(audit.payload.data[0].targetId, questionId)
-    assert.equal(audit.payload.data[0].reason, '集成测试：已人工复核')
+    assert.equal(audit.payload.data[0].reason, '=2+2 集成测试人工复核')
     assert.deepEqual(audit.payload.data[0].metadata, {
       reportId,
       beforeStatus: 'pending',
@@ -369,6 +373,21 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
       pagedAudit.payload.meta.hasMore,
       pagedAudit.payload.meta.total > pagedAudit.payload.meta.offset + pagedAudit.payload.meta.limit,
     )
+    const exportResponse = await fetch(
+      `http://127.0.0.1:${port}/api/admin/audit-log/export?targetType=question&limit=1`,
+      { headers: { Authorization: `Bearer ${alice.payload.data.token}` } },
+    )
+    const exportBytes = new Uint8Array(await exportResponse.arrayBuffer())
+    const exportText = new TextDecoder().decode(exportBytes)
+    assert.equal(exportResponse.status, 200)
+    assert.match(exportResponse.headers.get('content-type'), /^text\/csv/)
+    assert.match(exportResponse.headers.get('content-disposition'), /^attachment; filename="audit-log-/)
+    assert.equal(exportResponse.headers.get('x-audit-exported'), '1')
+    assert.ok(Number(exportResponse.headers.get('x-audit-total')) >= 2)
+    assert.equal(exportResponse.headers.get('x-audit-truncated'), 'true')
+    assert.deepEqual([...exportBytes.slice(0, 3)], [0xef, 0xbb, 0xbf])
+    assert.match(exportText, /"reason","metadata_json"/)
+    assert.match(exportText, /"'=2\+2 集成测试人工复核"/)
     const deletedContent = await request(port, '/api/admin/deleted-content?targetType=question', {
       token: alice.payload.data.token,
     })

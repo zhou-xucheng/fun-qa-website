@@ -642,10 +642,11 @@ class DB {
     return n;
   }
 
-  getAuditLogPage({ limit = 50, offset = 0, action, targetType } = {}) {
+  getAuditLogPage({ limit = 50, offset = 0, action, targetType, maxLimit = 200 } = {}) {
     const requestedLimit = Number(limit);
     const requestedOffset = Number(offset);
-    const safeLimit = Math.min(200, Math.max(1, Number.isInteger(requestedLimit) ? requestedLimit : 50));
+    const safeMaximum = Math.min(1000, Math.max(1, Number(maxLimit) || 200));
+    const safeLimit = Math.min(safeMaximum, Math.max(1, Number.isInteger(requestedLimit) ? requestedLimit : 50));
     const safeOffset = Math.max(0, Number.isInteger(requestedOffset) ? requestedOffset : 0);
     const matches = this.state.auditLog
       .filter(entry => !action || entry.action === action)
