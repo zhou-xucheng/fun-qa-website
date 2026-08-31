@@ -21,22 +21,27 @@ const formatTime = (dateStr) => {
 
 export default function NotificationCenter({ onClose }) {
   const [list, setList] = useState([])
+  const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     if (!authStore.getToken()) return
     setLoading(true)
-    api.getNotifications().then(r => {
-      if (r?.success) setList(r.data?.list || [])
+    api.getNotifications({ limit: 50, offset: 0 }).then(r => {
+      if (r?.success) {
+        setList(r.data?.list || [])
+        setUnreadCount(Number(r.data?.unreadCount || 0))
+      }
     }).catch(() => {}).finally(() => setLoading(false))
   }, [])
-
-  const unreadCount = list.filter(n => !n.read).length
 
   const handleReadAll = () => {
     if (!authStore.getToken()) return
     api.readAllNotifications().then(r => {
-      if (r?.success) setList(prev => prev.map(n => ({ ...n, read: true })))
+      if (r?.success) {
+        setList(prev => prev.map(n => ({ ...n, read: true })))
+        setUnreadCount(0)
+      }
     }).catch(() => {})
   }
 

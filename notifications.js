@@ -5,8 +5,21 @@ const router = Router();
 
 router.get('/', requireAuth, (req, res) => {
   const db = getDB();
-  const list = db.getNotifications(req.auth.userId);
-  res.json({ success: true, data: { list, unreadCount: list.filter(n => !n.read).length } });
+  const page = db.getNotificationsPage(req.auth.userId, {
+    limit: req.query.limit,
+    offset: req.query.offset,
+  });
+  res.json({
+    success: true,
+    data: { list: page.items, unreadCount: page.unreadCount },
+    meta: {
+      total: page.total,
+      limit: page.limit,
+      offset: page.offset,
+      hasMore: page.hasMore,
+      querySource: page.querySource,
+    },
+  });
 });
 
 router.get('/unread', requireAuth, (req, res) => {

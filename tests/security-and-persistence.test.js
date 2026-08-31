@@ -194,6 +194,31 @@ test('question answer comment and notification read state survive a restart', as
     assert.equal(aliceNotifications.payload.data.list[0].type, 'answer')
     assert.equal(aliceNotifications.payload.data.list[0].read, false)
 
+    const selfNotification = await request(port, '/api/notifications', {
+      method: 'POST', token: alice.payload.data.token,
+      body: { type: 'system', message: '用于固定关系型通知分页边界。' },
+    })
+    assert.equal(selfNotification.status, 200)
+    const firstNotificationPage = await request(port, '/api/notifications?limit=1&offset=0', {
+      token: alice.payload.data.token,
+    })
+    const secondNotificationPage = await request(port, '/api/notifications?limit=1&offset=1', {
+      token: alice.payload.data.token,
+    })
+    assert.deepEqual(firstNotificationPage.payload.meta, {
+      total: 2,
+      limit: 1,
+      offset: 0,
+      hasMore: true,
+      querySource: 'relational-sql',
+    })
+    assert.equal(firstNotificationPage.payload.data.unreadCount, 2)
+    assert.equal(secondNotificationPage.payload.meta.offset, 1)
+    assert.notEqual(
+      firstNotificationPage.payload.data.list[0].id,
+      secondNotificationPage.payload.data.list[0].id,
+    )
+
     const comment = await request(port, '/api/comments', {
       method: 'POST', token: alice.payload.data.token,
       body: { answerId, content: '这是一条由问题作者发布的评论，用于触发回答作者通知。' },
@@ -240,7 +265,7 @@ test('question answer comment and notification read state survive a restart', as
     assert.equal(persistedBobNotifications.payload.data.list[0].read, false)
 
     const storedNotifications = readSqlitePayloads(databaseFile, 'notifications')
-    assert.equal(storedNotifications.length, 2)
+    assert.equal(storedNotifications.length, 3)
     assert.equal(storedNotifications.find(item => item.toUserId === alice.payload.data.user.id).read, true)
     assert.equal(storedNotifications.find(item => item.toUserId === bob.payload.data.user.id).read, false)
   } finally {

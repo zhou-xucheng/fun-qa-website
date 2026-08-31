@@ -188,6 +188,44 @@ function relationalDeletedContentPage(database, {
   };
 }
 
+function relationalNotificationsPage(database, {
+  userId, limit = 50, offset = 0, maxLimit = 100,
+} = {}) {
+  const requestedLimit = Number(limit);
+  const requestedOffset = Number(offset);
+  const safeMaximum = Math.min(500, Math.max(1, Number(maxLimit) || 100));
+  const safeLimit = Math.min(
+    safeMaximum,
+    Math.max(1, Number.isInteger(requestedLimit) ? requestedLimit : 50),
+  );
+  const safeOffset = Math.max(0, Number.isInteger(requestedOffset) ? requestedOffset : 0);
+  const parameters = [String(userId)];
+  const total = scalar(
+    database,
+    'SELECT COUNT(*) AS value FROM notifications WHERE to_user_id = ?',
+    parameters,
+  );
+  const unreadCount = scalar(
+    database,
+    'SELECT COUNT(*) AS value FROM notifications WHERE to_user_id = ? AND is_read = 0',
+    parameters,
+  );
+  const items = rows(
+    database,
+    'SELECT id, payload FROM notifications WHERE to_user_id = ? ORDER BY created_at DESC, position DESC LIMIT ? OFFSET ?',
+    [...parameters, safeLimit, safeOffset],
+  ).map(row => parsePayload(row.payload, 'notifications', row.id));
+  return {
+    items,
+    total,
+    unreadCount,
+    limit: safeLimit,
+    offset: safeOffset,
+    hasMore: safeOffset + safeLimit < total,
+    querySource: 'relational-sql',
+  };
+}
+
 function createSchema(database) {
   database.run(`
     PRAGMA foreign_keys = ON;
@@ -489,6 +527,9 @@ export async function openSqliteStateStore({ databaseFile, legacyJsonFile, defau
     },
     getDeletedContentPage(options) {
       return relationalDeletedContentPage(database, options);
+    },
+    getNotificationsPage(options) {
+      return relationalNotificationsPage(database, options);
     },
     save(nextState) {
       persistState(database, nextState);

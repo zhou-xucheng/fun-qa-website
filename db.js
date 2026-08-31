@@ -617,16 +617,16 @@ class DB {
   }
 
   // 通知
-  getNotifications(userId) {
-    if (!this.state.notifications) this.state.notifications = [];
-    return this.state.notifications
-      .filter(n => n.toUserId === userId)
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  getNotificationsPage(userId, { limit = 50, offset = 0 } = {}) {
+    return this._store.getNotificationsPage({ userId, limit, offset });
+  }
+
+  getNotifications(userId, options = {}) {
+    return this.getNotificationsPage(userId, options).items;
   }
 
   getUnreadCount(userId) {
-    if (!this.state.notifications) this.state.notifications = [];
-    return this.state.notifications.filter(n => n.toUserId === userId && !n.read).length;
+    return this.getNotificationsPage(userId, { limit: 1 }).unreadCount;
   }
 
   markAllAsRead(userId) {
