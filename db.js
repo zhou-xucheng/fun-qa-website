@@ -100,7 +100,7 @@ class DB {
   }
 
   _appendAudit({ action, actorId, targetType, targetId, ownerId, reason, metadata = {} }) {
-    this.state.auditLog.push({
+    const entry = {
       id: `audit-${randomUUID()}`,
       action,
       actorId,
@@ -110,7 +110,9 @@ class DB {
       reason: reason || '用户主动删除',
       metadata,
       createdAt: new Date().toISOString(),
-    });
+    };
+    this.state.auditLog.push(entry);
+    return entry;
   }
 
   _save() {
@@ -663,6 +665,26 @@ class DB {
 
   getAuditLog(options = {}) {
     return this.getAuditLogPage(options).items;
+  }
+
+  recordAuditExport({ actorId, action, targetType, total, exported, truncated, sha256 }) {
+    const entry = this._appendAudit({
+      action: 'audit.exported',
+      actorId,
+      targetType: 'audit_log',
+      targetId: `export-${sha256.slice(0, 16)}`,
+      ownerId: actorId,
+      reason: '管理员导出审计日志',
+      metadata: {
+        filters: { action: action || null, targetType: targetType || null },
+        total,
+        exported,
+        truncated,
+        sha256,
+      },
+    });
+    this._save();
+    return entry;
   }
 
   getDeletedContent({ limit = 50, targetType } = {}) {

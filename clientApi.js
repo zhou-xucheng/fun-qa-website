@@ -83,6 +83,8 @@ export const api = {
     total: Number(response.headers['x-audit-total'] || 0),
     exported: Number(response.headers['x-audit-exported'] || 0),
     truncated: response.headers['x-audit-truncated'] === 'true',
+    sha256: response.headers['x-audit-export-sha256'] || '',
+    exportEventId: response.headers['x-audit-export-event-id'] || '',
   })),
   resolveAdminReport: (id, data) => http.patch(`/admin/reports/${id}`, data).then(wrap),
   restoreAdminContent: (targetType, id) => http.post(`/admin/deleted-content/${targetType}/${id}/restore`).then(wrap),

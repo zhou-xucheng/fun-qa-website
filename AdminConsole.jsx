@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { api } from './clientApi.js'
 
-const typeLabel = { question: '问题', answer: '回答', comment: '评论' }
+const typeLabel = { question: '问题', answer: '回答', comment: '评论', audit_log: '审计日志' }
 const AUDIT_PAGE_SIZE = 10
 
 function Metric({ label, value, detail }) {
@@ -198,7 +198,7 @@ export default function AdminConsole() {
       link.remove()
       URL.revokeObjectURL(url)
       setNotice(
-        `已导出当前筛选 ${result.exported} / ${result.total} 条审计记录${result.truncated ? '；达到 1000 条上限，文件已截断' : ''}。CSV 含治理理由和内部 ID，请按私密数据保存。`,
+        `已导出当前筛选 ${result.exported} / ${result.total} 条审计记录${result.truncated ? '；达到 1000 条上限，文件已截断' : ''}。文件 SHA-256 ${result.sha256.slice(0, 12)}…，导出事件 ${result.exportEventId} 已写入审计链。CSV 含治理理由和内部 ID，请按私密数据保存。`,
       )
     } catch (requestError) {
       setError(requestError.response?.data?.message || '审计 CSV 导出失败')
@@ -387,6 +387,7 @@ export default function AdminConsole() {
                       <option value="content.admin_edit">管理员修订</option>
                       <option value="content.soft_delete">软删除</option>
                       <option value="content.restore">恢复内容</option>
+                      <option value="audit.exported">审计导出</option>
                     </select>
                   </label>
                   <label className="text-[11px] font-bold tracking-[0.08em] text-[#5f584d]">
@@ -398,6 +399,7 @@ export default function AdminConsole() {
                       <option value="question">问题</option>
                       <option value="answer">回答</option>
                       <option value="comment">评论</option>
+                      <option value="audit_log">审计日志</option>
                     </select>
                   </label>
                 </div>
@@ -406,7 +408,7 @@ export default function AdminConsole() {
                   <Download size={14} /> {exportingAudit ? '正在导出…' : '导出当前筛选（最多 1000 条）'}
                 </button>
                 <p className="mt-2 text-[11px] leading-5 text-[#756e62]">
-                  导出文件含处理理由和内部 ID，仅限管理员私密留存；下载结果会明确显示总数、导出数和是否截断。
+                  导出文件含处理理由和内部 ID，仅限管理员私密留存；下载结果会显示数量、截断状态、SHA-256 和导出事件 ID。
                 </p>
                 <ol className="mt-6 space-y-0">
                   {audits.map((audit, index) => (

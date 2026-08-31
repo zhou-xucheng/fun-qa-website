@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -385,9 +386,26 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     assert.equal(exportResponse.headers.get('x-audit-exported'), '1')
     assert.ok(Number(exportResponse.headers.get('x-audit-total')) >= 2)
     assert.equal(exportResponse.headers.get('x-audit-truncated'), 'true')
+    assert.equal(
+      exportResponse.headers.get('x-audit-export-sha256'),
+      createHash('sha256').update(exportBytes).digest('hex'),
+    )
+    assert.match(exportResponse.headers.get('x-audit-export-event-id'), /^audit-/)
     assert.deepEqual([...exportBytes.slice(0, 3)], [0xef, 0xbb, 0xbf])
     assert.match(exportText, /"reason","metadata_json"/)
     assert.match(exportText, /"'=2\+2 集成测试人工复核"/)
+    const exportAudits = await request(port, '/api/admin/audit-log?action=audit.exported', {
+      token: alice.payload.data.token,
+    })
+    assert.equal(exportAudits.status, 200)
+    assert.equal(exportAudits.payload.data.length, 1)
+    assert.equal(exportAudits.payload.data[0].targetType, 'audit_log')
+    assert.equal(exportAudits.payload.data[0].metadata.exported, 1)
+    assert.equal(exportAudits.payload.data[0].metadata.truncated, true)
+    assert.equal(
+      exportAudits.payload.data[0].metadata.sha256,
+      exportResponse.headers.get('x-audit-export-sha256'),
+    )
     const deletedContent = await request(port, '/api/admin/deleted-content?targetType=question', {
       token: alice.payload.data.token,
     })

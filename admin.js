@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createHash } from 'crypto';
 import { requireAuth } from './auth.js';
 import { getDB } from './db.js';
 
@@ -91,6 +92,17 @@ router.get('/audit-log/export', (req, res) => {
   });
   const exported = page.items.length;
   const truncated = exported < page.total;
+  const csv = auditCsv(page.items);
+  const sha256 = createHash('sha256').update(csv, 'utf8').digest('hex');
+  const exportEvent = getDB().recordAuditExport({
+    actorId: req.auth.userId,
+    action: req.query.action,
+    targetType: req.query.targetType,
+    total: page.total,
+    exported,
+    truncated,
+    sha256,
+  });
   const date = new Date().toISOString().slice(0, 10);
   res.set({
     'Content-Type': 'text/csv; charset=utf-8',
@@ -98,8 +110,10 @@ router.get('/audit-log/export', (req, res) => {
     'X-Audit-Total': String(page.total),
     'X-Audit-Exported': String(exported),
     'X-Audit-Truncated': String(truncated),
+    'X-Audit-Export-SHA256': sha256,
+    'X-Audit-Export-Event-ID': exportEvent.id,
   });
-  res.send(auditCsv(page.items));
+  res.send(csv);
 });
 
 router.get('/deleted-content', (req, res) => {

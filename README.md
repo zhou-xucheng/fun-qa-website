@@ -9,7 +9,7 @@
 - 密码使用 bcrypt 哈希，API 不返回密码字段；JWT 生产环境必须显式配置密钥。
 - 快速登录默认关闭，只能通过前后端两个演示环境变量共同显式开启。
 - 删除接口校验作者权限；问题、回答和评论采用级联软删除，默认查询不可见，同时保留删除人、时间、原因和审计事件。
-- 管理员可通过 `ADMIN_USER_IDS` 或用户 `role=admin` 访问 `/admin` 治理台，查看概况、待处理举报、软删除内容和审计事件，并处理举报、恢复内容，或在举报条目中读取并修订原内容；修订必须填写理由并进入审计链，普通用户请求返回 403。内容修订必须携带读取时的版本；举报结论必须填写 4–500 字处理备注并携带 `pending` 前置状态。若另一位管理员已先保存或处理，旧操作返回 409 并刷新最新状态，避免静默覆盖。最近审计区直接展示处理依据、状态变化和修订字段，并可按动作与内容类型调用后端过滤，处理完成后仍能从界面回看结论证据。当前筛选可导出带 UTF-8 BOM 的 CSV，响应同时给出总数、导出数和截断状态；单次最多 1000 条，所有单元格均转义并防止公式注入。
+- 管理员可通过 `ADMIN_USER_IDS` 或用户 `role=admin` 访问 `/admin` 治理台，查看概况、待处理举报、软删除内容和审计事件，并处理举报、恢复内容，或在举报条目中读取并修订原内容；修订必须填写理由并进入审计链，普通用户请求返回 403。内容修订必须携带读取时的版本；举报结论必须填写 4–500 字处理备注并携带 `pending` 前置状态。若另一位管理员已先保存或处理，旧操作返回 409 并刷新最新状态，避免静默覆盖。最近审计区直接展示处理依据、状态变化和修订字段，并可按动作与内容类型调用后端过滤，处理完成后仍能从界面回看结论证据。当前筛选可导出带 UTF-8 BOM 的 CSV，响应同时给出总数、导出数、截断状态、文件 SHA-256 和对应导出事件 ID；导出行为本身会追加 `audit.exported` 事件。单次最多 1000 条，所有单元格均转义并防止公式注入。
 - Vite 开发服务器会把 `/admin`、`/ask`、`/question/:id` 和 `/user/:id` 深链接回退到 React 应用壳，避免与仓库根目录的同名后端模块冲突；直接输入地址或刷新页面都不会返回 JavaScript 源文件。
 - 重复待处理举报会被拒绝。
 - “规则辅助工具”是本地关键词和词表规则，不是在线模型，也不提供统计学置信度或人工审核结论。
@@ -60,13 +60,13 @@ npm run build
 - `GET /api/admin/overview`
 - `GET /api/admin/reports?status=pending&limit=50`
 - `GET /api/admin/audit-log?targetType=question&limit=50&offset=0`（响应额外返回总数和是否有下一页）
-- `GET /api/admin/audit-log/export?targetType=question&limit=1000`（CSV；响应头给出总数、导出数和是否截断）
+- `GET /api/admin/audit-log/export?targetType=question&limit=1000`（CSV；响应头给出总数、导出数、是否截断、文件 SHA-256 和导出事件 ID）
 - `GET /api/admin/deleted-content?targetType=question&limit=50`
 - `PATCH /api/admin/reports/:id`
 - `POST /api/admin/deleted-content/:targetType/:id/restore`
 - `PATCH /api/admin/content/:targetType/:id`
 
-以上接口都需要正常登录令牌，且登录用户 ID 必须在 `ADMIN_USER_IDS` 中，或数据记录的 `role` 为 `admin`。每次处理和恢复都会新增审计事件；内容编辑接口只接受问题的 `title/content` 或回答、评论的 `content`，并要求 `expectedRevision` 与当前内容版本一致。CSV 可能包含治理理由、账号和内容内部 ID，只应在受控位置留存；本地导出能力不等于生产合规归档。
+以上接口都需要正常登录令牌，且登录用户 ID 必须在 `ADMIN_USER_IDS` 中，或数据记录的 `role` 为 `admin`。每次处理、恢复和审计导出都会新增审计事件；内容编辑接口只接受问题的 `title/content` 或回答、评论的 `content`，并要求 `expectedRevision` 与当前内容版本一致。CSV 可能包含治理理由、账号和内容内部 ID，只应在受控位置留存；SHA-256 只能识别文件字节，导出留痕和本地能力都不等于生产合规归档或数字签名。
 
 ## 数据架构与迁移
 

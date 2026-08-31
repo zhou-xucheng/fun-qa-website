@@ -13,7 +13,10 @@ app.use(cors({
   origin: CORS_ORIGIN === '*' ? true : CORS_ORIGIN.split(',').map(origin => origin.trim()).filter(Boolean),
   methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
-  exposedHeaders: ['Content-Disposition', 'X-Audit-Total', 'X-Audit-Exported', 'X-Audit-Truncated'],
+  exposedHeaders: [
+    'Content-Disposition', 'X-Audit-Total', 'X-Audit-Exported', 'X-Audit-Truncated',
+    'X-Audit-Export-SHA256', 'X-Audit-Export-Event-ID',
+  ],
   maxAge: 86400,
 }));
 app.use(express.json({ limit: BODY_LIMIT }));
