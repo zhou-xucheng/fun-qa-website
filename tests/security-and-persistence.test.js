@@ -352,21 +352,41 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     assert.equal(typeof editableContent.payload.data.content, 'string')
     const missingReason = await request(port, `/api/admin/content/question/${questionId}`, {
       method: 'PATCH', token: alice.payload.data.token,
-      body: { title: '缺少修订理由的标题' },
+      body: { title: '缺少修订理由的标题', expectedRevision: editableContent.payload.data.revision },
     })
     assert.equal(missingReason.status, 400)
+    const missingRevision = await request(port, `/api/admin/content/question/${questionId}`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { title: '缺少内容版本', reason: '集成测试修订' },
+    })
+    assert.equal(missingRevision.status, 428)
     const edited = await request(port, `/api/admin/content/question/${questionId}`, {
       method: 'PATCH', token: alice.payload.data.token,
-      body: { title: '管理员修订后的可追溯标题', reason: '集成测试修订' },
+      body: {
+        title: '管理员修订后的可追溯标题',
+        reason: '集成测试修订',
+        expectedRevision: editableContent.payload.data.revision,
+      },
     })
     assert.equal(edited.status, 200)
     assert.deepEqual(edited.payload.data.changedFields, ['title'])
+    const staleEdit = await request(port, `/api/admin/content/question/${questionId}`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: {
+        title: '不得覆盖新版本的旧草稿',
+        reason: '模拟并发覆盖',
+        expectedRevision: editableContent.payload.data.revision,
+      },
+    })
+    assert.equal(staleEdit.status, 409)
     assert.equal((await request(port, `/api/questions/${questionId}`)).payload.data.title, '管理员修订后的可追溯标题')
     const editAudits = await request(port, '/api/admin/audit-log?action=content.admin_edit', {
       token: alice.payload.data.token,
     })
     assert.equal(editAudits.payload.data[0].reason, '集成测试修订')
     assert.deepEqual(editAudits.payload.data[0].metadata.changedFields, ['title'])
+    assert.equal(editAudits.payload.data[0].metadata.beforeRevision, editableContent.payload.data.revision)
+    assert.equal(editAudits.payload.data[0].metadata.afterRevision, edited.payload.data.revision)
   } finally {
     await stopServer(server)
     rmSync(directory, { recursive: true, force: true })

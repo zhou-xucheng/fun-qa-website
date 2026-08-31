@@ -776,6 +776,7 @@ class DB {
     if (!collection) return { success: false, status: 400, message: '不支持的内容类型' };
     const record = collection.find(item => item.id === id && this._isActive(item));
     if (!record) return { success: false, status: 404, message: '有效内容不存在' };
+    const revision = record.updatedAt || record.createdAt || null;
     return {
       success: true,
       record: {
@@ -786,6 +787,7 @@ class DB {
         authorId: record.authorId,
         createdAt: record.createdAt,
         updatedAt: record.updatedAt || null,
+        revision,
       },
     };
   }
@@ -800,6 +802,18 @@ class DB {
     if (!collection) return { success: false, status: 400, message: '不支持的内容类型' };
     const record = collection.find(item => item.id === id && this._isActive(item));
     if (!record) return { success: false, status: 404, message: '有效内容不存在' };
+    const currentRevision = record.updatedAt || record.createdAt || null;
+    if (typeof changes.expectedRevision !== 'string' || !changes.expectedRevision) {
+      return { success: false, status: 428, message: '缺少内容版本，请重新读取后再修订' };
+    }
+    if (changes.expectedRevision !== currentRevision) {
+      return {
+        success: false,
+        status: 409,
+        message: '内容已被其他管理员修改，请重新载入最新版本后再决定是否保存',
+        currentRevision,
+      };
+    }
     const reason = String(changes.reason || '').trim();
     if (reason.length < 4) {
       return { success: false, status: 400, message: '请填写至少 4 个字的修订理由' };
@@ -820,10 +834,10 @@ class DB {
     this._appendAudit({
       action: 'content.admin_edit', actorId, targetType, targetId: id,
       ownerId: record.authorId, reason: reason.slice(0, 500),
-      metadata: { changedFields },
+      metadata: { changedFields, beforeRevision: currentRevision, afterRevision: record.updatedAt },
     });
     this._save();
-    return { success: true, record, changedFields };
+    return { success: true, record, changedFields, revision: record.updatedAt };
   }
 
   // ==================== 发布限制系统 ====================

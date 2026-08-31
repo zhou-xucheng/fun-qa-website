@@ -88,8 +88,8 @@ export default function AdminConsole() {
     }
   }
 
-  const openContentEditor = async report => {
-    if (editors[report.id]?.open) {
+  const openContentEditor = async (report, { force = false } = {}) => {
+    if (editors[report.id]?.open && !force) {
       setEditors(current => ({ ...current, [report.id]: { ...current[report.id], open: false } }))
       return
     }
@@ -105,7 +105,9 @@ export default function AdminConsole() {
           targetId: report.targetId,
           title: result.data.title || '',
           content: result.data.content || '',
+          revision: result.data.revision,
           reason: '',
+          conflict: false,
         },
       }))
     } catch (requestError) {
@@ -129,13 +131,23 @@ export default function AdminConsole() {
     setError('')
     setNotice('')
     try {
-      const payload = { content: editor.content, reason: editor.reason }
+      const payload = {
+        content: editor.content,
+        reason: editor.reason,
+        expectedRevision: editor.revision,
+      }
       if (editor.targetType === 'question') payload.title = editor.title
       const result = await api.updateAdminContent(editor.targetType, editor.targetId, payload)
       setEditors(current => ({ ...current, [report.id]: { ...editor, open: false } }))
       setNotice(`已修订${typeLabel[editor.targetType]}，字段 ${result.data.changedFields.join('、')} 已写入审计日志。`)
       await load()
     } catch (requestError) {
+      if (requestError.response?.status === 409) {
+        setEditors(current => ({
+          ...current,
+          [report.id]: { ...current[report.id], conflict: true },
+        }))
+      }
       setError(requestError.response?.data?.message || '内容修订失败')
     } finally {
       setWorkingId('')
@@ -218,6 +230,16 @@ export default function AdminConsole() {
                             {editors[report.id]?.open && (
                               <div className="mt-4 border-l-2 border-[#c64b21] pl-4 space-y-3">
                                 <div className="text-[11px] font-bold tracking-[0.16em] uppercase text-[#c64b21]">人工修订 · 所有变更留痕</div>
+                                {editors[report.id].conflict && (
+                                  <div role="alert" className="border border-[#c64b21] bg-[#fff8ee] px-3 py-2 text-xs leading-5 text-[#7f2f16]">
+                                    当前草稿基于旧版本。为避免覆盖其他管理员的修改，请先
+                                    <button type="button" onClick={() => openContentEditor(report, { force: true })}
+                                      className="mx-1 font-bold underline underline-offset-2">
+                                      重新载入最新内容
+                                    </button>
+                                    再重新核对。
+                                  </div>
+                                )}
                                 {report.targetType === 'question' && (
                                   <label className="block text-xs font-bold text-[#5f584d]">
                                     标题
