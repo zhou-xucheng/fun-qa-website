@@ -77,6 +77,7 @@ export const api = {
   getAdminAuditLog: params => http.get('/admin/audit-log', { params }).then(wrap),
   resolveAdminReport: (id, data) => http.patch(`/admin/reports/${id}`, data).then(wrap),
   restoreAdminContent: (targetType, id) => http.post(`/admin/deleted-content/${targetType}/${id}/restore`).then(wrap),
+  getAdminContent: (targetType, id) => http.get(`/admin/content/${targetType}/${id}`).then(wrap),
   updateAdminContent: (targetType, id, data) => http.patch(`/admin/content/${targetType}/${id}`, data).then(wrap),
 }
 

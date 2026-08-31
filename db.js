@@ -766,6 +766,30 @@ class DB {
     return { success: true, restored };
   }
 
+  getAdminContent(targetType, id) {
+    const collectionByType = {
+      question: this.state.questions,
+      answer: this.state.answers,
+      comment: this.state.comments,
+    };
+    const collection = collectionByType[targetType];
+    if (!collection) return { success: false, status: 400, message: '不支持的内容类型' };
+    const record = collection.find(item => item.id === id && this._isActive(item));
+    if (!record) return { success: false, status: 404, message: '有效内容不存在' };
+    return {
+      success: true,
+      record: {
+        id: record.id,
+        type: targetType,
+        ...(targetType === 'question' ? { title: record.title } : {}),
+        content: record.content,
+        authorId: record.authorId,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt || null,
+      },
+    };
+  }
+
   updateContent(targetType, id, changes, actorId) {
     const collectionByType = {
       question: this.state.questions,
@@ -776,20 +800,26 @@ class DB {
     if (!collection) return { success: false, status: 400, message: '不支持的内容类型' };
     const record = collection.find(item => item.id === id && this._isActive(item));
     if (!record) return { success: false, status: 404, message: '有效内容不存在' };
+    const reason = String(changes.reason || '').trim();
+    if (reason.length < 4) {
+      return { success: false, status: 400, message: '请填写至少 4 个字的修订理由' };
+    }
     const allowed = targetType === 'question' ? ['title', 'content'] : ['content'];
     const changedFields = [];
     for (const field of allowed) {
       if (typeof changes[field] !== 'string') continue;
       const value = changes[field].trim();
       if (!value) return { success: false, status: 400, message: `${field} 不能为空` };
-      record[field] = value.slice(0, field === 'title' ? 120 : 10000);
+      const nextValue = value.slice(0, field === 'title' ? 120 : 10000);
+      if (record[field] === nextValue) continue;
+      record[field] = nextValue;
       changedFields.push(field);
     }
     if (!changedFields.length) return { success: false, status: 400, message: '没有可更新字段' };
     record.updatedAt = new Date().toISOString();
     this._appendAudit({
       action: 'content.admin_edit', actorId, targetType, targetId: id,
-      ownerId: record.authorId, reason: String(changes.reason || '管理员内容修订').slice(0, 500),
+      ownerId: record.authorId, reason: reason.slice(0, 500),
       metadata: { changedFields },
     });
     this._save();

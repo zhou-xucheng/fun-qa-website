@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   AlertTriangle, ArchiveRestore, Check, CircleSlash, Database, FileClock,
-  RefreshCw, ShieldCheck, Users,
+  PencilLine, RefreshCw, ShieldCheck, Users, X,
 } from 'lucide-react'
 import { api } from './clientApi.js'
 
@@ -27,6 +27,7 @@ export default function AdminConsole() {
   const [deleted, setDeleted] = useState([])
   const [audits, setAudits] = useState([])
   const [notes, setNotes] = useState({})
+  const [editors, setEditors] = useState({})
   const [loading, setLoading] = useState(true)
   const [workingId, setWorkingId] = useState('')
   const [error, setError] = useState('')
@@ -82,6 +83,60 @@ export default function AdminConsole() {
       await load()
     } catch (requestError) {
       setError(requestError.response?.data?.message || '内容恢复失败')
+    } finally {
+      setWorkingId('')
+    }
+  }
+
+  const openContentEditor = async report => {
+    if (editors[report.id]?.open) {
+      setEditors(current => ({ ...current, [report.id]: { ...current[report.id], open: false } }))
+      return
+    }
+    setWorkingId(`edit-${report.id}`)
+    setError('')
+    try {
+      const result = await api.getAdminContent(report.targetType, report.targetId)
+      setEditors(current => ({
+        ...current,
+        [report.id]: {
+          open: true,
+          targetType: report.targetType,
+          targetId: report.targetId,
+          title: result.data.title || '',
+          content: result.data.content || '',
+          reason: '',
+        },
+      }))
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || '无法读取待修订内容，内容可能已被删除')
+    } finally {
+      setWorkingId('')
+    }
+  }
+
+  const updateEditor = (reportId, field, value) => {
+    setEditors(current => ({
+      ...current,
+      [reportId]: { ...current[reportId], [field]: value },
+    }))
+  }
+
+  const saveContentEdit = async report => {
+    const editor = editors[report.id]
+    if (!editor) return
+    setWorkingId(`edit-${report.id}`)
+    setError('')
+    setNotice('')
+    try {
+      const payload = { content: editor.content, reason: editor.reason }
+      if (editor.targetType === 'question') payload.title = editor.title
+      const result = await api.updateAdminContent(editor.targetType, editor.targetId, payload)
+      setEditors(current => ({ ...current, [report.id]: { ...editor, open: false } }))
+      setNotice(`已修订${typeLabel[editor.targetType]}，字段 ${result.data.changedFields.join('、')} 已写入审计日志。`)
+      await load()
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || '内容修订失败')
     } finally {
       setWorkingId('')
     }
@@ -153,6 +208,47 @@ export default function AdminConsole() {
                             </div>
                             <p className="mt-2 font-bold leading-6">{report.reason}</p>
                             <p className="mt-2 text-xs text-[#756e62]">举报人 {report.reporterId} · {new Date(report.createdAt).toLocaleString('zh-CN')}</p>
+                            <button type="button" onClick={() => openContentEditor(report)}
+                              disabled={workingId === `edit-${report.id}`}
+                              aria-expanded={Boolean(editors[report.id]?.open)}
+                              className="mt-4 inline-flex items-center gap-2 border-b border-[#1e1b16] pb-1 text-xs font-bold disabled:opacity-50">
+                              {editors[report.id]?.open ? <X size={14} /> : <PencilLine size={14} />}
+                              {editors[report.id]?.open ? '收起修订' : '查看并修订原内容'}
+                            </button>
+                            {editors[report.id]?.open && (
+                              <div className="mt-4 border-l-2 border-[#c64b21] pl-4 space-y-3">
+                                <div className="text-[11px] font-bold tracking-[0.16em] uppercase text-[#c64b21]">人工修订 · 所有变更留痕</div>
+                                {report.targetType === 'question' && (
+                                  <label className="block text-xs font-bold text-[#5f584d]">
+                                    标题
+                                    <input value={editors[report.id].title}
+                                      onChange={event => updateEditor(report.id, 'title', event.target.value)}
+                                      maxLength={120}
+                                      className="mt-1 block w-full bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-sm text-[#1e1b16] outline-none focus:border-[#c64b21]" />
+                                  </label>
+                                )}
+                                <label className="block text-xs font-bold text-[#5f584d]">
+                                  正文
+                                  <textarea value={editors[report.id].content}
+                                    onChange={event => updateEditor(report.id, 'content', event.target.value)}
+                                    maxLength={10000}
+                                    className="mt-1 block w-full min-h-28 resize-y bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-sm leading-6 text-[#1e1b16] outline-none focus:border-[#c64b21]" />
+                                </label>
+                                <label className="block text-xs font-bold text-[#5f584d]">
+                                  修订理由（至少 4 个字）
+                                  <input value={editors[report.id].reason}
+                                    onChange={event => updateEditor(report.id, 'reason', event.target.value)}
+                                    maxLength={500}
+                                    placeholder="说明事实依据或适用规则"
+                                    className="mt-1 block w-full bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-sm text-[#1e1b16] outline-none focus:border-[#c64b21]" />
+                                </label>
+                                <button type="button" onClick={() => saveContentEdit(report)}
+                                  disabled={workingId === `edit-${report.id}`}
+                                  className="inline-flex items-center gap-2 bg-[#c64b21] text-[#fffaf1] px-4 py-2 text-xs font-bold disabled:opacity-50">
+                                  <Check size={14} /> 保存修订并留痕
+                                </button>
+                              </div>
+                            )}
                           </div>
                           <div>
                             <label className="text-xs font-bold text-[#5f584d]" htmlFor={`note-${report.id}`}>处理备注</label>

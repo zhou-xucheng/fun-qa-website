@@ -70,6 +70,12 @@ router.post('/deleted-content/:targetType/:id/restore', (req, res) => {
   res.json({ success: true, data: result });
 });
 
+router.get('/content/:targetType/:id', (req, res) => {
+  const result = getDB().getAdminContent(req.params.targetType, req.params.id);
+  if (!result.success) return res.status(result.status).json(result);
+  res.json({ success: true, data: result.record });
+});
+
 router.patch('/content/:targetType/:id', (req, res) => {
   const result = getDB().updateContent(
     req.params.targetType,

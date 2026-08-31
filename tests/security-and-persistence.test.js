@@ -340,6 +340,21 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     assert.equal((await request(port, `/api/questions/${questionId}`)).status, 200)
     assert.equal((await request(port, `/api/answers/by-question/${questionId}`)).payload.data.length, 1)
     assert.equal((await request(port, `/api/comments/by-answer/${answerId}`)).payload.data.length, 1)
+    const forbiddenContentRead = await request(port, `/api/admin/content/question/${questionId}`, {
+      token: bob.payload.data.token,
+    })
+    assert.equal(forbiddenContentRead.status, 403)
+    const editableContent = await request(port, `/api/admin/content/question/${questionId}`, {
+      token: alice.payload.data.token,
+    })
+    assert.equal(editableContent.status, 200)
+    assert.equal(editableContent.payload.data.id, questionId)
+    assert.equal(typeof editableContent.payload.data.content, 'string')
+    const missingReason = await request(port, `/api/admin/content/question/${questionId}`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { title: '缺少修订理由的标题' },
+    })
+    assert.equal(missingReason.status, 400)
     const edited = await request(port, `/api/admin/content/question/${questionId}`, {
       method: 'PATCH', token: alice.payload.data.token,
       body: { title: '管理员修订后的可追溯标题', reason: '集成测试修订' },
@@ -347,6 +362,11 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     assert.equal(edited.status, 200)
     assert.deepEqual(edited.payload.data.changedFields, ['title'])
     assert.equal((await request(port, `/api/questions/${questionId}`)).payload.data.title, '管理员修订后的可追溯标题')
+    const editAudits = await request(port, '/api/admin/audit-log?action=content.admin_edit', {
+      token: alice.payload.data.token,
+    })
+    assert.equal(editAudits.payload.data[0].reason, '集成测试修订')
+    assert.deepEqual(editAudits.payload.data[0].metadata.changedFields, ['title'])
   } finally {
     await stopServer(server)
     rmSync(directory, { recursive: true, force: true })
