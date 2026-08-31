@@ -151,6 +151,104 @@ test('accounts, ownership and reports remain protected and durable', async () =>
   }
 })
 
+test('question answer comment and notification read state survive a restart', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'fun-qa-main-flow-test-'))
+  const databaseFile = join(directory, 'data.sqlite')
+  const port = 37000 + Math.floor(Math.random() * 1000)
+  let server = startServer(port, databaseFile)
+
+  try {
+    await waitForHealth(port, server)
+    const alice = await request(port, '/api/users/register', {
+      method: 'POST', body: { username: 'flow_alice', password: 'alice-password' },
+    })
+    const bob = await request(port, '/api/users/register', {
+      method: 'POST', body: { username: 'flow_bob', password: 'bob-password' },
+    })
+    assert.equal(alice.status, 201)
+    assert.equal(bob.status, 201)
+
+    const question = await request(port, '/api/questions', {
+      method: 'POST', token: alice.payload.data.token,
+      body: {
+        title: '验证问答评论通知主链是否持久化',
+        content: '这是一段足够长的集成测试内容，用于验证完整业务主链和服务重启后的读取结果。',
+        categorySlug: 'life',
+      },
+    })
+    assert.equal(question.status, 200)
+    const questionId = question.payload.data.id
+
+    const answer = await request(port, '/api/answers', {
+      method: 'POST', token: bob.payload.data.token,
+      body: { questionId, content: '这是一条由另一位用户发布的回答，用于触发问题作者的通知。' },
+    })
+    assert.equal(answer.status, 200)
+    const answerId = answer.payload.data.id
+
+    const aliceNotifications = await request(port, '/api/notifications', {
+      token: alice.payload.data.token,
+    })
+    assert.equal(aliceNotifications.status, 200)
+    assert.equal(aliceNotifications.payload.data.unreadCount, 1)
+    assert.equal(aliceNotifications.payload.data.list[0].type, 'answer')
+    assert.equal(aliceNotifications.payload.data.list[0].read, false)
+
+    const comment = await request(port, '/api/comments', {
+      method: 'POST', token: alice.payload.data.token,
+      body: { answerId, content: '这是一条由问题作者发布的评论，用于触发回答作者通知。' },
+    })
+    assert.equal(comment.status, 200)
+    const commentId = comment.payload.data.id
+
+    const bobNotifications = await request(port, '/api/notifications', {
+      token: bob.payload.data.token,
+    })
+    assert.equal(bobNotifications.status, 200)
+    assert.equal(bobNotifications.payload.data.unreadCount, 1)
+    assert.equal(bobNotifications.payload.data.list[0].type, 'comment')
+    assert.equal(bobNotifications.payload.data.list[0].read, false)
+
+    const markRead = await request(port, '/api/notifications/read-all', {
+      method: 'POST', token: alice.payload.data.token,
+    })
+    assert.equal(markRead.status, 200)
+    assert.equal((await request(port, '/api/notifications/unread', {
+      token: alice.payload.data.token,
+    })).payload.data.unreadCount, 0)
+
+    await stopServer(server)
+    server = startServer(port, databaseFile)
+    await waitForHealth(port, server)
+
+    const persistedQuestion = await request(port, `/api/questions/${questionId}`)
+    const persistedAnswers = await request(port, `/api/answers/by-question/${questionId}`)
+    const persistedComments = await request(port, `/api/comments/by-answer/${answerId}`)
+    assert.equal(persistedQuestion.status, 200)
+    assert.equal(persistedAnswers.payload.data.some(item => item.id === answerId), true)
+    assert.equal(persistedComments.payload.data.some(item => item.id === commentId), true)
+
+    const persistedAliceNotifications = await request(port, '/api/notifications', {
+      token: alice.payload.data.token,
+    })
+    const persistedBobNotifications = await request(port, '/api/notifications', {
+      token: bob.payload.data.token,
+    })
+    assert.equal(persistedAliceNotifications.payload.data.unreadCount, 0)
+    assert.equal(persistedAliceNotifications.payload.data.list[0].read, true)
+    assert.equal(persistedBobNotifications.payload.data.unreadCount, 1)
+    assert.equal(persistedBobNotifications.payload.data.list[0].read, false)
+
+    const storedNotifications = readSqlitePayloads(databaseFile, 'notifications')
+    assert.equal(storedNotifications.length, 2)
+    assert.equal(storedNotifications.find(item => item.toUserId === alice.payload.data.user.id).read, true)
+    assert.equal(storedNotifications.find(item => item.toUserId === bob.payload.data.user.id).read, false)
+  } finally {
+    await stopServer(server)
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('legacy JSON is imported once into relational SQLite tables', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'fun-qa-migration-test-'))
   const databaseFile = join(directory, 'data.sqlite')
