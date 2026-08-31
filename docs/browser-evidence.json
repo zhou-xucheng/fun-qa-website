@@ -1,0 +1,49 @@
+{
+  "captured_at": "2026-08-31T06:56:22Z",
+  "browser_surface": "Codex in-app browser",
+  "requested_viewport": {
+    "width": 1440,
+    "height": 1000
+  },
+  "observed_page_metrics": {
+    "inner_width": 1440,
+    "inner_height": 1000,
+    "device_pixel_ratio": 1,
+    "document_scroll_width": 1434
+  },
+  "setup": {
+    "database": "isolated temporary SQLite imported from public demonstration JSON",
+    "authentication": "explicitly enabled local quick login with a temporary ADMIN_USER_IDS grant",
+    "api_proxy": "VITE_API_PROXY_TARGET pointed to the temporary API port"
+  },
+  "screenshots": [
+    {
+      "file": "images/community-home.jpg",
+      "url": "http://127.0.0.1:41742/",
+      "width": 1434,
+      "height": 996,
+      "bytes": 83318,
+      "sha256": "07a98b8d84c756eb01a39e396783fb51cfd5366597473dce3e9b5116cfbea6b4",
+      "assertion": "The home feed rendered public categories, questions and live API statistics."
+    },
+    {
+      "file": "images/question-flow.jpg",
+      "url": "http://127.0.0.1:41742/question/q1",
+      "width": 1434,
+      "height": 996,
+      "bytes": 65072,
+      "sha256": "5f6b0aa5aec3a36ce46a9deb047bc1c7998de0262384a4f2df5daa32ea4108a8",
+      "assertion": "A question detail page rendered the question, two related answers and interaction controls."
+    },
+    {
+      "file": "images/admin-governance.jpg",
+      "url": "http://127.0.0.1:41742/admin",
+      "width": 1434,
+      "height": 996,
+      "bytes": 84413,
+      "sha256": "f951d3a7433fe770565e732459949687eacad24d354312ac2df9ba592c148060",
+      "assertion": "The authorized governance page rendered relational overview metrics and the paginated account directory without password fields."
+    }
+  ],
+  "evidence_boundary": "These files prove only the observed local browser rendering against an isolated demonstration database. They do not prove production deployment, production RBAC, external security or compliance review, multi-instance database behavior, physical-device layout or user acceptance."
+}

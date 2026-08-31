@@ -10,6 +10,9 @@
     "build": "vite build",
     "start": "node index.js",
     "reset-data": "node reset-data.js",
+    "db:backup": "node scripts/database-backup.js create",
+    "db:verify": "node scripts/database-backup.js verify",
+    "db:restore": "node scripts/database-backup.js restore",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {
