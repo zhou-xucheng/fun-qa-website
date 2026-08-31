@@ -645,22 +645,7 @@ class DB {
   }
 
   getAuditLogPage({ limit = 50, offset = 0, action, targetType, maxLimit = 200 } = {}) {
-    const requestedLimit = Number(limit);
-    const requestedOffset = Number(offset);
-    const safeMaximum = Math.min(1000, Math.max(1, Number(maxLimit) || 200));
-    const safeLimit = Math.min(safeMaximum, Math.max(1, Number.isInteger(requestedLimit) ? requestedLimit : 50));
-    const safeOffset = Math.max(0, Number.isInteger(requestedOffset) ? requestedOffset : 0);
-    const matches = this.state.auditLog
-      .filter(entry => !action || entry.action === action)
-      .filter(entry => !targetType || entry.targetType === targetType)
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    return {
-      items: matches.slice(safeOffset, safeOffset + safeLimit),
-      total: matches.length,
-      limit: safeLimit,
-      offset: safeOffset,
-      hasMore: safeOffset + safeLimit < matches.length,
-    };
+    return this._store.getAuditLogPage({ limit, offset, action, targetType, maxLimit });
   }
 
   getAuditLog(options = {}) {

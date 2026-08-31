@@ -304,6 +304,54 @@ test('a corrupt SQLite file stops startup without being overwritten', async () =
   }
 })
 
+test('schema v1 audit rows gain a relational action column without losing payloads', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'fun-qa-schema-v1-test-'))
+  const databaseFile = join(directory, 'data.sqlite')
+  const database = new SQL.Database()
+  database.run(`
+    CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    INSERT INTO schema_meta (key, value) VALUES ('schema_version', '1');
+    CREATE TABLE audits (
+      id TEXT PRIMARY KEY,
+      actor_id TEXT,
+      target_type TEXT,
+      target_id TEXT,
+      created_at TEXT,
+      position INTEGER NOT NULL,
+      payload TEXT NOT NULL
+    );
+  `)
+  const legacyAudit = {
+    id: 'audit-legacy', action: 'content.deleted', actorId: 'u1',
+    targetType: 'question', targetId: 'q1', createdAt: '2026-08-30T00:00:00.000Z',
+  }
+  database.run(
+    'INSERT INTO audits (id, actor_id, target_type, target_id, created_at, position, payload) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ['audit-legacy', 'u1', 'question', 'q1', legacyAudit.createdAt, 0, JSON.stringify(legacyAudit)],
+  )
+  writeFileSync(databaseFile, Buffer.from(database.export()))
+  database.close()
+
+  const port = 39500 + Math.floor(Math.random() * 300)
+  const server = startServer(port, databaseFile)
+  try {
+    await waitForHealth(port, server)
+    await stopServer(server)
+    const migrated = new SQL.Database(readFileSync(databaseFile))
+    const columns = migrated.exec('PRAGMA table_info(audits)')[0].values.map(row => row[1])
+    assert.ok(columns.includes('action'))
+    const result = migrated.exec("SELECT action, payload FROM audits WHERE id = 'audit-legacy'")[0]
+    assert.equal(result.values[0][0], 'content.deleted')
+    assert.deepEqual(JSON.parse(result.values[0][1]), legacyAudit)
+    const version = migrated.exec("SELECT value FROM schema_meta WHERE key = 'schema_version'")[0]
+    assert.equal(version.values[0][0], '2')
+    migrated.close()
+  } finally {
+    await stopServer(server)
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('soft deletion hides cascaded content while preserving an admin audit trail', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'fun-qa-soft-delete-test-'))
   const databaseFile = join(directory, 'data.sqlite')
@@ -415,6 +463,7 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     const overview = await request(port, '/api/admin/overview', { token: alice.payload.data.token })
     assert.equal(overview.status, 200)
     assert.equal(overview.payload.data.storage.engine, 'SQLite (sql.js)')
+    assert.equal(overview.payload.data.storage.schemaVersion, 2)
     assert.equal(overview.payload.data.storage.adminReadModel, 'relational-sql')
     assert.equal(overview.payload.data.querySource, 'relational-sql')
     assert.equal(overview.payload.data.pendingReports, 2)
@@ -475,6 +524,7 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
       token: alice.payload.data.token,
     })
     assert.equal(audit.status, 200)
+    assert.equal(audit.payload.meta.querySource, 'relational-sql')
     assert.equal(audit.payload.data[0].targetId, questionId)
     assert.equal(audit.payload.data[0].reason, '=2+2 集成测试人工复核')
     assert.deepEqual(audit.payload.data[0].metadata, {
@@ -491,6 +541,7 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     assert.equal(filteredAudit.payload.data.length, 1)
     assert.equal(filteredAudit.payload.data[0].action, 'report.resolved')
     assert.equal(filteredAudit.payload.data[0].targetType, 'question')
+    assert.equal(filteredAudit.payload.meta.querySource, 'relational-sql')
     const pagedAudit = await request(
       port,
       '/api/admin/audit-log?targetType=question&limit=1&offset=1',
@@ -500,6 +551,7 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     assert.equal(pagedAudit.payload.data.length, 1)
     assert.equal(pagedAudit.payload.meta.limit, 1)
     assert.equal(pagedAudit.payload.meta.offset, 1)
+    assert.equal(pagedAudit.payload.meta.querySource, 'relational-sql')
     assert.ok(pagedAudit.payload.meta.total >= 2)
     assert.equal(
       pagedAudit.payload.meta.hasMore,

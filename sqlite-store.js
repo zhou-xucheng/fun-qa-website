@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import initSqlJs from 'sql.js';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const COLLECTIONS = [
   'users', 'categories', 'questions', 'answers', 'comments', 'notifications',
@@ -104,6 +104,44 @@ function relationalReportsPage(database, {
   };
 }
 
+function relationalAuditLogPage(database, {
+  limit = 50, offset = 0, action, targetType, maxLimit = 200,
+} = {}) {
+  const requestedLimit = Number(limit);
+  const requestedOffset = Number(offset);
+  const safeMaximum = Math.min(1000, Math.max(1, Number(maxLimit) || 200));
+  const safeLimit = Math.min(
+    safeMaximum,
+    Math.max(1, Number.isInteger(requestedLimit) ? requestedLimit : 50),
+  );
+  const safeOffset = Math.max(0, Number.isInteger(requestedOffset) ? requestedOffset : 0);
+  const where = [];
+  const parameters = [];
+  if (action) {
+    where.push('action = ?');
+    parameters.push(String(action));
+  }
+  if (targetType) {
+    where.push('target_type = ?');
+    parameters.push(String(targetType));
+  }
+  const clause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+  const total = scalar(database, `SELECT COUNT(*) AS value FROM audits${clause}`, parameters);
+  const items = rows(
+    database,
+    `SELECT id, payload FROM audits${clause} ORDER BY created_at DESC, position DESC LIMIT ? OFFSET ?`,
+    [...parameters, safeLimit, safeOffset],
+  ).map(row => parsePayload(row.payload, 'audits', row.id));
+  return {
+    items,
+    total,
+    limit: safeLimit,
+    offset: safeOffset,
+    hasMore: safeOffset + safeLimit < total,
+    querySource: 'relational-sql',
+  };
+}
+
 function createSchema(database) {
   database.run(`
     PRAGMA foreign_keys = ON;
@@ -178,6 +216,7 @@ function createSchema(database) {
     CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(to_user_id, is_read);
     CREATE TABLE IF NOT EXISTS audits (
       id TEXT PRIMARY KEY,
+      action TEXT,
       actor_id TEXT,
       target_type TEXT,
       target_id TEXT,
@@ -220,6 +259,19 @@ function createSchema(database) {
       payload TEXT NOT NULL
     );
   `);
+  const auditColumns = new Set(
+    rows(database, 'PRAGMA table_info(audits)').map(item => item.name),
+  );
+  if (!auditColumns.has('action')) {
+    database.run('ALTER TABLE audits ADD COLUMN action TEXT');
+  }
+  for (const row of rows(database, 'SELECT id, payload FROM audits WHERE action IS NULL')) {
+    const payload = parsePayload(row.payload, 'audits', row.id);
+    database.run('UPDATE audits SET action = ? WHERE id = ?', [payload.action || null, row.id]);
+  }
+  database.run(
+    'CREATE INDEX IF NOT EXISTS idx_audits_filter ON audits(action, target_type, created_at)',
+  );
   database.run(
     'INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)',
     ['schema_version', String(SCHEMA_VERSION)],
@@ -299,7 +351,8 @@ function persistState(database, state) {
       ['is_read', item => item.read ? 1 : 0], ['created_at', item => item.createdAt || null],
     ]);
     insertPayloadRows(database, 'audits', state.auditLog, [
-      ['id', item => item.id], ['actor_id', item => item.actorId || null],
+      ['id', item => item.id], ['action', item => item.action || null],
+      ['actor_id', item => item.actorId || null],
       ['target_type', item => item.targetType || null], ['target_id', item => item.targetId || null],
       ['created_at', item => item.createdAt || null],
     ]);
@@ -352,6 +405,7 @@ export async function openSqliteStateStore({ databaseFile, legacyJsonFile, defau
   let migratedFrom = null;
   if (databaseExists) {
     state = loadState(database);
+    persistDatabaseFile(database, databaseFile);
   } else if (legacyJsonFile && fs.existsSync(legacyJsonFile)) {
     try {
       state = JSON.parse(fs.readFileSync(legacyJsonFile, 'utf8'));
@@ -383,6 +437,9 @@ export async function openSqliteStateStore({ databaseFile, legacyJsonFile, defau
     },
     getReportsPage(options) {
       return relationalReportsPage(database, options);
+    },
+    getAuditLogPage(options) {
+      return relationalAuditLogPage(database, options);
     },
     save(nextState) {
       persistState(database, nextState);

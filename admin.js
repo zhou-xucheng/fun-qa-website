@@ -85,6 +85,7 @@ router.get('/audit-log', (req, res) => {
       limit: page.limit,
       offset: page.offset,
       hasMore: page.hasMore,
+      querySource: page.querySource,
     },
   });
 });
