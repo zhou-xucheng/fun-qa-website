@@ -33,12 +33,22 @@ router.get('/reports', (req, res) => {
 
 router.get('/audit-log', (req, res) => {
   const db = getDB();
-  const data = db.getAuditLog({
+  const page = db.getAuditLogPage({
     limit: req.query.limit,
+    offset: req.query.offset,
     action: req.query.action,
     targetType: req.query.targetType,
   });
-  res.json({ success: true, data });
+  res.json({
+    success: true,
+    data: page.items,
+    meta: {
+      total: page.total,
+      limit: page.limit,
+      offset: page.offset,
+      hasMore: page.hasMore,
+    },
+  });
 });
 
 router.get('/deleted-content', (req, res) => {

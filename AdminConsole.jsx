@@ -6,6 +6,7 @@ import {
 import { api } from './clientApi.js'
 
 const typeLabel = { question: '问题', answer: '回答', comment: '评论' }
+const AUDIT_PAGE_SIZE = 10
 
 function Metric({ label, value, detail }) {
   return (
@@ -28,6 +29,8 @@ export default function AdminConsole() {
   const [audits, setAudits] = useState([])
   const [auditAction, setAuditAction] = useState('')
   const [auditTargetType, setAuditTargetType] = useState('')
+  const [auditOffset, setAuditOffset] = useState(0)
+  const [auditMeta, setAuditMeta] = useState({ total: 0, limit: AUDIT_PAGE_SIZE, offset: 0, hasMore: false })
   const [notes, setNotes] = useState({})
   const [editors, setEditors] = useState({})
   const [loading, setLoading] = useState(true)
@@ -44,7 +47,8 @@ export default function AdminConsole() {
         api.getAdminReports({ status: 'pending', limit: 50 }),
         api.getAdminDeletedContent({ limit: 50 }),
         api.getAdminAuditLog({
-          limit: 30,
+          limit: AUDIT_PAGE_SIZE,
+          offset: auditOffset,
           action: auditAction || undefined,
           targetType: auditTargetType || undefined,
         }),
@@ -53,6 +57,12 @@ export default function AdminConsole() {
       setReports(reportsResult.data || [])
       setDeleted(deletedResult.data || [])
       setAudits(auditsResult.data || [])
+      setAuditMeta(auditsResult.meta || {
+        total: (auditsResult.data || []).length,
+        limit: AUDIT_PAGE_SIZE,
+        offset: auditOffset,
+        hasMore: false,
+      })
     } catch (requestError) {
       const status = requestError.response?.status
       setError(status === 403
@@ -61,7 +71,7 @@ export default function AdminConsole() {
     } finally {
       setLoading(false)
     }
-  }, [auditAction, auditTargetType])
+  }, [auditAction, auditTargetType, auditOffset])
 
   useEffect(() => { load() }, [load])
 
@@ -340,7 +350,7 @@ export default function AdminConsole() {
                 <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2">
                   <label className="text-[11px] font-bold tracking-[0.08em] text-[#5f584d]">
                     动作
-                    <select value={auditAction} onChange={event => setAuditAction(event.target.value)}
+                    <select value={auditAction} onChange={event => { setAuditAction(event.target.value); setAuditOffset(0) }}
                       aria-label="审计动作筛选"
                       className="mt-1 block w-full bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-xs text-[#1e1b16] outline-none focus:border-[#c64b21]">
                       <option value="">全部动作</option>
@@ -353,7 +363,7 @@ export default function AdminConsole() {
                   </label>
                   <label className="text-[11px] font-bold tracking-[0.08em] text-[#5f584d]">
                     内容类型
-                    <select value={auditTargetType} onChange={event => setAuditTargetType(event.target.value)}
+                    <select value={auditTargetType} onChange={event => { setAuditTargetType(event.target.value); setAuditOffset(0) }}
                       aria-label="审计内容类型筛选"
                       className="mt-1 block w-full bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-xs text-[#1e1b16] outline-none focus:border-[#c64b21]">
                       <option value="">全部类型</option>
@@ -393,6 +403,23 @@ export default function AdminConsole() {
                   ))}
                 </ol>
                 {audits.length === 0 && <EmptyLine>当前筛选条件下暂无审计事件。</EmptyLine>}
+                <div className="mt-2 flex items-center justify-between gap-3 border-t border-[#c8c0b3] pt-3 text-[11px] text-[#756e62]">
+                  <span>
+                    第 {Math.floor(auditMeta.offset / auditMeta.limit) + 1} 页 · 本页 {audits.length} / 共 {auditMeta.total} 条
+                  </span>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={auditMeta.offset === 0}
+                      onClick={() => setAuditOffset(Math.max(0, auditMeta.offset - auditMeta.limit))}
+                      className="border border-[#a49b8c] px-2 py-1 font-bold text-[#1e1b16] disabled:opacity-35">
+                      上一页
+                    </button>
+                    <button type="button" disabled={!auditMeta.hasMore}
+                      onClick={() => setAuditOffset(auditMeta.offset + auditMeta.limit)}
+                      className="border border-[#a49b8c] px-2 py-1 font-bold text-[#1e1b16] disabled:opacity-35">
+                      下一页
+                    </button>
+                  </div>
+                </div>
 
                 <div className="mt-10 border-t-2 border-[#1e1b16] pt-5 space-y-3 text-sm text-[#5f584d]">
                   <div className="flex items-center gap-2 font-bold text-[#1e1b16]"><Database size={16} /> {overview.storage.engine}</div>

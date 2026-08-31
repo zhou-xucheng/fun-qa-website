@@ -642,13 +642,26 @@ class DB {
     return n;
   }
 
-  getAuditLog({ limit = 50, action, targetType } = {}) {
-    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
-    return this.state.auditLog
+  getAuditLogPage({ limit = 50, offset = 0, action, targetType } = {}) {
+    const requestedLimit = Number(limit);
+    const requestedOffset = Number(offset);
+    const safeLimit = Math.min(200, Math.max(1, Number.isInteger(requestedLimit) ? requestedLimit : 50));
+    const safeOffset = Math.max(0, Number.isInteger(requestedOffset) ? requestedOffset : 0);
+    const matches = this.state.auditLog
       .filter(entry => !action || entry.action === action)
       .filter(entry => !targetType || entry.targetType === targetType)
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-      .slice(0, safeLimit);
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return {
+      items: matches.slice(safeOffset, safeOffset + safeLimit),
+      total: matches.length,
+      limit: safeLimit,
+      offset: safeOffset,
+      hasMore: safeOffset + safeLimit < matches.length,
+    };
+  }
+
+  getAuditLog(options = {}) {
+    return this.getAuditLogPage(options).items;
   }
 
   getDeletedContent({ limit = 50, targetType } = {}) {

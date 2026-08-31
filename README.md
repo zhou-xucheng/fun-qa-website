@@ -58,7 +58,7 @@ npm run build
 
 - `GET /api/admin/overview`
 - `GET /api/admin/reports?status=pending&limit=50`
-- `GET /api/admin/audit-log?targetType=question&limit=50`
+- `GET /api/admin/audit-log?targetType=question&limit=50&offset=0`（响应额外返回总数和是否有下一页）
 - `GET /api/admin/deleted-content?targetType=question&limit=50`
 - `PATCH /api/admin/reports/:id`
 - `POST /api/admin/deleted-content/:targetType/:id/restore`
