@@ -1,0 +1,27 @@
+name: V2 validation
+
+on:
+  push:
+    branches: [main, v2.0-development]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Test API, SQLite migrations and recovery drills
+        run: npm test
+      - name: Build the production frontend
+        run: npm run build
