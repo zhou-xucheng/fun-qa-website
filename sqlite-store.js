@@ -26,15 +26,82 @@ function parsePayload(value, table, id) {
   }
 }
 
-function rows(database, sql) {
+function rows(database, sql, parameters = []) {
   const statement = database.prepare(sql);
   const values = [];
   try {
+    if (parameters.length) statement.bind(parameters);
     while (statement.step()) values.push(statement.getAsObject());
   } finally {
     statement.free();
   }
   return values;
+}
+
+function scalar(database, sql, parameters = []) {
+  const result = rows(database, sql, parameters)[0];
+  return Number(result?.value || 0);
+}
+
+function relationalAdminOverview(database) {
+  return {
+    querySource: 'relational-sql',
+    users: scalar(database, 'SELECT COUNT(*) AS value FROM users'),
+    active: {
+      questions: scalar(database, 'SELECT COUNT(*) AS value FROM questions WHERE deleted_at IS NULL'),
+      answers: scalar(database, 'SELECT COUNT(*) AS value FROM answers WHERE deleted_at IS NULL'),
+      comments: scalar(database, 'SELECT COUNT(*) AS value FROM comments WHERE deleted_at IS NULL'),
+    },
+    deleted: {
+      questions: scalar(database, 'SELECT COUNT(*) AS value FROM questions WHERE deleted_at IS NOT NULL'),
+      answers: scalar(database, 'SELECT COUNT(*) AS value FROM answers WHERE deleted_at IS NOT NULL'),
+      comments: scalar(database, 'SELECT COUNT(*) AS value FROM comments WHERE deleted_at IS NOT NULL'),
+    },
+    pendingReports: scalar(
+      database,
+      'SELECT COUNT(*) AS value FROM reports WHERE status = ?',
+      ['pending'],
+    ),
+    audits: scalar(database, 'SELECT COUNT(*) AS value FROM audits'),
+  };
+}
+
+function relationalReportsPage(database, {
+  limit = 50, offset = 0, status, targetType, maxLimit = 200,
+} = {}) {
+  const requestedLimit = Number(limit);
+  const requestedOffset = Number(offset);
+  const safeMaximum = Math.min(1000, Math.max(1, Number(maxLimit) || 200));
+  const safeLimit = Math.min(
+    safeMaximum,
+    Math.max(1, Number.isInteger(requestedLimit) ? requestedLimit : 50),
+  );
+  const safeOffset = Math.max(0, Number.isInteger(requestedOffset) ? requestedOffset : 0);
+  const where = [];
+  const parameters = [];
+  if (status) {
+    where.push('status = ?');
+    parameters.push(String(status));
+  }
+  if (targetType) {
+    where.push('target_type = ?');
+    parameters.push(String(targetType));
+  }
+  const clause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+  const total = scalar(database, `SELECT COUNT(*) AS value FROM reports${clause}`, parameters);
+  const items = rows(
+    database,
+    `SELECT id, payload FROM reports${clause} ORDER BY created_at DESC, position DESC LIMIT ? OFFSET ?`,
+    [...parameters, safeLimit, safeOffset],
+  ).map(row => parsePayload(row.payload, 'reports', row.id));
+  return {
+    items,
+    total,
+    limit: safeLimit,
+    offset: safeOffset,
+    hasMore: safeOffset + safeLimit < total,
+    querySource: 'relational-sql',
+  };
 }
 
 function createSchema(database) {
@@ -309,6 +376,13 @@ export async function openSqliteStateStore({ databaseFile, legacyJsonFile, defau
       schemaVersion: SCHEMA_VERSION,
       databaseFile,
       migratedFrom,
+      adminReadModel: 'relational-sql',
+    },
+    getAdminOverview() {
+      return relationalAdminOverview(database);
+    },
+    getReportsPage(options) {
+      return relationalReportsPage(database, options);
     },
     save(nextState) {
       persistState(database, nextState);

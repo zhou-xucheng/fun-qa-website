@@ -71,6 +71,6 @@ npm run build
 
 ## 数据架构与迁移
 
-`sqlite-store.js` 负责 schema、旧 JSON 首次导入、关系表装载、事务写入和原子落盘。当前业务方法仍通过兼容状态对象工作，每次变更会事务性同步到关系表，便于在不破坏既有 API 的前提下逐步改为 SQL 查询。
+`sqlite-store.js` 负责 schema、旧 JSON 首次导入、关系表装载、事务写入和原子落盘。管理概况和举报队列已经直接使用关系列执行 SQL 计数、条件筛选、时间排序与 `LIMIT/OFFSET`，响应以 `querySource: relational-sql` 标识查询来源；其他业务方法仍通过兼容状态对象工作，每次变更会事务性同步到关系表，便于在不破坏既有 API 的前提下继续逐步迁移。这里的“SQL 直读”只证明当前单进程 SQLite 查询路径，不代表多实例生产数据库已完成。
 
 运行 `npm run reset-data` 会把现有 SQLite 移动为带时间戳的 `before-reset` 备份，再创建新的演示数据库；该命令具有明确的数据重置语义，不应在生产环境随意运行。

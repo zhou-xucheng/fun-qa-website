@@ -269,7 +269,7 @@ export default function AdminConsole() {
               <Metric label="有效问题" value={overview.active.questions} detail={`已删除 ${overview.deleted.questions}`} />
               <Metric label="有效回答" value={overview.active.answers} detail={`已删除 ${overview.deleted.answers}`} />
               <Metric label="有效评论" value={overview.active.comments} detail={`已删除 ${overview.deleted.comments}`} />
-              <Metric label="审计事件" value={overview.audits} detail={`SQLite schema v${overview.storage.schemaVersion}`} />
+              <Metric label="审计事件" value={overview.audits} detail={`SQLite schema v${overview.storage.schemaVersion} · 管理统计 SQL 直读`} />
             </section>
 
             <div className="grid xl:grid-cols-[1.25fr_0.75fr] gap-12 xl:gap-16">

@@ -415,6 +415,8 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     const overview = await request(port, '/api/admin/overview', { token: alice.payload.data.token })
     assert.equal(overview.status, 200)
     assert.equal(overview.payload.data.storage.engine, 'SQLite (sql.js)')
+    assert.equal(overview.payload.data.storage.adminReadModel, 'relational-sql')
+    assert.equal(overview.payload.data.querySource, 'relational-sql')
     assert.equal(overview.payload.data.pendingReports, 2)
     const firstReportPage = await request(port, '/api/admin/reports?status=pending&limit=1&offset=0', {
       token: alice.payload.data.token,
@@ -426,6 +428,7 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
       limit: 1,
       offset: 0,
       hasMore: true,
+      querySource: 'relational-sql',
     })
     const secondReportPage = await request(port, '/api/admin/reports?status=pending&limit=1&offset=1', {
       token: alice.payload.data.token,
@@ -437,6 +440,7 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
       limit: 1,
       offset: 1,
       hasMore: false,
+      querySource: 'relational-sql',
     })
     assert.notEqual(firstReportPage.payload.data[0].id, secondReportPage.payload.data[0].id)
     const pendingReports = await request(port, '/api/admin/reports?status=pending&targetType=question', {

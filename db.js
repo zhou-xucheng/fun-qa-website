@@ -703,38 +703,11 @@ class DB {
   }
 
   getAdminOverview() {
-    return {
-      storage: this.getStorageInfo(),
-      users: this.state.users.length,
-      active: {
-        questions: this.state.questions.filter(item => this._isActive(item)).length,
-        answers: this.state.answers.filter(item => this._isActive(item)).length,
-        comments: this.state.comments.filter(item => this._isActive(item)).length,
-      },
-      deleted: {
-        questions: this.state.questions.filter(item => item.deletedAt).length,
-        answers: this.state.answers.filter(item => item.deletedAt).length,
-        comments: this.state.comments.filter(item => item.deletedAt).length,
-      },
-      pendingReports: this.state.reports.filter(item => item.status === 'pending').length,
-      audits: this.state.auditLog.length,
-    };
+    return { storage: this.getStorageInfo(), ...this._store.getAdminOverview() };
   }
 
   getReportsPage({ limit = 50, offset = 0, status, targetType } = {}) {
-    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
-    const safeOffset = Math.max(0, Number(offset) || 0);
-    const matches = this.state.reports
-      .filter(report => !status || report.status === status)
-      .filter(report => !targetType || report.targetType === targetType)
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    return {
-      items: matches.slice(safeOffset, safeOffset + safeLimit),
-      total: matches.length,
-      limit: safeLimit,
-      offset: safeOffset,
-      hasMore: safeOffset + safeLimit < matches.length,
-    };
+    return this._store.getReportsPage({ limit, offset, status, targetType });
   }
 
   getReports(options = {}) {

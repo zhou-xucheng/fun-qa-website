@@ -64,6 +64,7 @@ router.get('/reports', (req, res) => {
       limit: page.limit,
       offset: page.offset,
       hasMore: page.hasMore,
+      querySource: page.querySource,
     },
   });
 });
