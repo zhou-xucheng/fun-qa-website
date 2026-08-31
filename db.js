@@ -684,6 +684,53 @@ class DB {
     return { storage: this.getStorageInfo(), ...this._store.getAdminOverview() };
   }
 
+  getUsersPage({ limit = 20, offset = 0, role, query } = {}) {
+    return this._store.getUsersPage({ limit, offset, role, query });
+  }
+
+  updateUserRole(userId, { role, expectedRole, reason, actorId }) {
+    const user = this.state.users.find(item => item.id === userId);
+    if (!user) return { success: false, status: 404, message: '用户不存在' };
+    if (!['user', 'admin'].includes(role)) {
+      return { success: false, status: 400, message: '角色只能是 user 或 admin' };
+    }
+    const currentRole = user.role || 'user';
+    if (!expectedRole) {
+      return { success: false, status: 428, message: '缺少当前角色前置条件，请刷新后重试' };
+    }
+    if (expectedRole !== currentRole) {
+      return {
+        success: false, status: 409,
+        message: '用户角色已被其他管理员修改，请刷新后重试',
+        currentRole,
+      };
+    }
+    if (role === currentRole) {
+      return { success: false, status: 409, message: '目标角色与当前角色相同' };
+    }
+    const normalizedReason = String(reason || '').trim();
+    if (normalizedReason.length < 4 || normalizedReason.length > 500) {
+      return { success: false, status: 400, message: '角色变更理由需为 4–500 个字符' };
+    }
+    user.role = role;
+    user.updatedAt = new Date().toISOString();
+    const audit = this._appendAudit({
+      action: 'user.role_changed',
+      actorId,
+      targetType: 'user',
+      targetId: user.id,
+      ownerId: user.id,
+      reason: normalizedReason,
+      metadata: { beforeRole: currentRole, afterRole: role },
+    });
+    this._save();
+    return {
+      success: true,
+      user: { id: user.id, username: user.username, role: user.role },
+      auditId: audit.id,
+    };
+  }
+
   getReportsPage({ limit = 50, offset = 0, status, targetType } = {}) {
     return this._store.getReportsPage({ limit, offset, status, targetType });
   }

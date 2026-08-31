@@ -9,6 +9,7 @@ const typeLabel = { question: '问题', answer: '回答', comment: '评论', aud
 const REPORT_PAGE_SIZE = 10
 const AUDIT_PAGE_SIZE = 10
 const DELETED_PAGE_SIZE = 10
+const USER_PAGE_SIZE = 10
 
 function Metric({ label, value, detail }) {
   return (
@@ -26,6 +27,11 @@ function EmptyLine({ children }) {
 
 export default function AdminConsole() {
   const [overview, setOverview] = useState(null)
+  const [users, setUsers] = useState([])
+  const [userRole, setUserRole] = useState('')
+  const [userQuery, setUserQuery] = useState('')
+  const [userOffset, setUserOffset] = useState(0)
+  const [userMeta, setUserMeta] = useState({ total: 0, limit: USER_PAGE_SIZE, offset: 0, hasMore: false })
   const [reports, setReports] = useState([])
   const [reportTargetType, setReportTargetType] = useState('')
   const [reportOffset, setReportOffset] = useState(0)
@@ -51,8 +57,14 @@ export default function AdminConsole() {
     setLoading(true)
     setError('')
     try {
-      const [overviewResult, reportsResult, deletedResult, auditsResult] = await Promise.all([
+      const [overviewResult, usersResult, reportsResult, deletedResult, auditsResult] = await Promise.all([
         api.getAdminOverview(),
+        api.getAdminUsers({
+          limit: USER_PAGE_SIZE,
+          offset: userOffset,
+          role: userRole || undefined,
+          q: userQuery.trim() || undefined,
+        }),
         api.getAdminReports({
           status: 'pending',
           limit: REPORT_PAGE_SIZE,
@@ -72,6 +84,13 @@ export default function AdminConsole() {
         }),
       ])
       setOverview(overviewResult.data)
+      setUsers(usersResult.data || [])
+      setUserMeta(usersResult.meta || {
+        total: (usersResult.data || []).length,
+        limit: USER_PAGE_SIZE,
+        offset: userOffset,
+        hasMore: false,
+      })
       setReports(reportsResult.data || [])
       setReportMeta(reportsResult.meta || {
         total: (reportsResult.data || []).length,
@@ -103,7 +122,7 @@ export default function AdminConsole() {
     }
   }, [
     auditAction, auditTargetType, auditOffset, deletedOffset, deletedTargetType,
-    reportOffset, reportTargetType,
+    reportOffset, reportTargetType, userOffset, userQuery, userRole,
   ])
 
   useEffect(() => { load() }, [load])
@@ -130,6 +149,32 @@ export default function AdminConsole() {
       } else {
         setError(requestError.response?.data?.message || '举报处理失败')
       }
+    } finally {
+      setWorkingId('')
+    }
+  }
+
+  const changeUserRole = async user => {
+    const nextRole = user.role === 'admin' ? 'user' : 'admin'
+    const reason = window.prompt(
+      `将 ${user.username} 的角色从 ${user.role} 改为 ${nextRole}。请输入至少 4 个字的变更理由：`,
+      '',
+    )
+    if (reason === null) return
+    setWorkingId(`role-${user.id}`)
+    setError('')
+    setNotice('')
+    try {
+      await api.updateAdminUserRole(user.id, {
+        role: nextRole,
+        expectedRole: user.role,
+        reason,
+      })
+      setNotice(`已将 ${user.username} 的角色改为 ${nextRole}，变更理由已写入审计日志。`)
+      await load()
+    } catch (requestError) {
+      if (requestError.response?.status === 409) await load()
+      setError(requestError.response?.data?.message || '角色变更失败')
     } finally {
       setWorkingId('')
     }
@@ -291,6 +336,69 @@ export default function AdminConsole() {
               <Metric label="有效回答" value={overview.active.answers} detail={`已删除 ${overview.deleted.answers}`} />
               <Metric label="有效评论" value={overview.active.comments} detail={`已删除 ${overview.deleted.comments}`} />
               <Metric label="审计事件" value={overview.audits} detail={`SQLite schema v${overview.storage.schemaVersion} · 管理统计 SQL 直读`} />
+            </section>
+
+            <section aria-labelledby="user-governance-heading" className="mb-12 border-y-2 border-[#1e1b16] py-7">
+              <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5">
+                <div>
+                  <div className="flex items-center gap-2 text-[#c64b21] font-bold text-sm"><Users size={17} /> 账号与权限</div>
+                  <h2 id="user-governance-heading" className="mt-1 text-2xl font-black">角色变更必须说明理由</h2>
+                  <p className="mt-2 max-w-2xl text-xs leading-5 text-[#756e62]">
+                    列表由关系型用户表直接分页；不展示密码散列。当前账号和 ADMIN_USER_IDS 授权账号不能在这里降权。
+                  </p>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <label className="text-[11px] font-bold tracking-[0.08em] text-[#5f584d]">
+                    搜索账号
+                    <input value={userQuery}
+                      onChange={event => { setUserQuery(event.target.value); setUserOffset(0) }}
+                      placeholder="用户名或用户 ID"
+                      className="mt-1 block w-full min-w-52 bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-xs text-[#1e1b16] outline-none focus:border-[#c64b21]" />
+                  </label>
+                  <label className="text-[11px] font-bold tracking-[0.08em] text-[#5f584d]">
+                    角色
+                    <select value={userRole}
+                      onChange={event => { setUserRole(event.target.value); setUserOffset(0) }}
+                      className="mt-1 block w-full bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-xs text-[#1e1b16] outline-none focus:border-[#c64b21]">
+                      <option value="">全部角色</option>
+                      <option value="user">普通用户</option>
+                      <option value="admin">管理员</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+              {users.length === 0 ? <EmptyLine>当前筛选条件下没有账号。</EmptyLine> : (
+                <div className="mt-5 divide-y divide-[#bcb3a4] border-y border-[#bcb3a4]">
+                  {users.map(user => (
+                    <div key={user.id} className="py-4 grid sm:grid-cols-[1fr_auto] gap-4 sm:items-center">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold">{user.username}</span>
+                          <span className="border border-[#a49b8c] px-2 py-0.5 text-[10px] font-black uppercase tracking-wider">{user.role}</span>
+                          {user.configuredAdmin && <span className="text-[10px] font-bold text-[#c64b21]">环境配置授权</span>}
+                        </div>
+                        <p className="mt-1 truncate text-xs text-[#756e62]">{user.id}{user.email ? ` · ${user.email}` : ''}</p>
+                      </div>
+                      <button type="button" onClick={() => changeUserRole(user)}
+                        disabled={user.configuredAdmin || workingId === `role-${user.id}`}
+                        className="border border-[#1e1b16] px-4 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-35">
+                        {user.role === 'admin' ? '改为普通用户' : '授予管理员'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="mt-3 flex items-center justify-between gap-3 text-[11px] text-[#756e62]">
+                <span>第 {Math.floor(userMeta.offset / userMeta.limit) + 1} 页 · 本页 {users.length} / 共 {userMeta.total} 个账号</span>
+                <div className="flex gap-2">
+                  <button type="button" disabled={userMeta.offset === 0}
+                    onClick={() => setUserOffset(Math.max(0, userMeta.offset - userMeta.limit))}
+                    className="border border-[#a49b8c] px-2 py-1 font-bold text-[#1e1b16] disabled:opacity-35">上一页</button>
+                  <button type="button" disabled={!userMeta.hasMore}
+                    onClick={() => setUserOffset(userMeta.offset + userMeta.limit)}
+                    className="border border-[#a49b8c] px-2 py-1 font-bold text-[#1e1b16] disabled:opacity-35">下一页</button>
+                </div>
+              </div>
             </section>
 
             <div className="grid xl:grid-cols-[1.25fr_0.75fr] gap-12 xl:gap-16">
@@ -487,6 +595,7 @@ export default function AdminConsole() {
                       <option value="content.soft_delete">软删除</option>
                       <option value="content.restore">恢复内容</option>
                       <option value="audit.exported">审计导出</option>
+                      <option value="user.role_changed">角色变更</option>
                     </select>
                   </label>
                   <label className="text-[11px] font-bold tracking-[0.08em] text-[#5f584d]">
@@ -499,6 +608,7 @@ export default function AdminConsole() {
                       <option value="answer">回答</option>
                       <option value="comment">评论</option>
                       <option value="audit_log">审计日志</option>
+                      <option value="user">用户</option>
                     </select>
                   </label>
                 </div>

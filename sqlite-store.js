@@ -226,6 +226,56 @@ function relationalNotificationsPage(database, {
   };
 }
 
+function relationalUsersPage(database, {
+  limit = 20, offset = 0, role, query, maxLimit = 100,
+} = {}) {
+  const requestedLimit = Number(limit);
+  const requestedOffset = Number(offset);
+  const safeMaximum = Math.min(500, Math.max(1, Number(maxLimit) || 100));
+  const safeLimit = Math.min(
+    safeMaximum,
+    Math.max(1, Number.isInteger(requestedLimit) ? requestedLimit : 20),
+  );
+  const safeOffset = Math.max(0, Number.isInteger(requestedOffset) ? requestedOffset : 0);
+  const where = [];
+  const parameters = [];
+  if (role) {
+    where.push('role = ?');
+    parameters.push(String(role));
+  }
+  if (query) {
+    where.push('(username LIKE ? OR id LIKE ?)');
+    const pattern = `%${String(query).trim()}%`;
+    parameters.push(pattern, pattern);
+  }
+  const clause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+  const total = scalar(database, `SELECT COUNT(*) AS value FROM users${clause}`, parameters);
+  const items = rows(
+    database,
+    `SELECT id, username, role, created_at, payload FROM users${clause} ORDER BY created_at DESC, position DESC LIMIT ? OFFSET ?`,
+    [...parameters, safeLimit, safeOffset],
+  ).map(row => {
+    const payload = parsePayload(row.payload, 'users', row.id);
+    return {
+      id: row.id,
+      username: row.username,
+      role: row.role,
+      createdAt: row.created_at,
+      email: payload.email || null,
+      avatar: payload.avatar || null,
+      reputation: Number(payload.reputation || 0),
+    };
+  });
+  return {
+    items,
+    total,
+    limit: safeLimit,
+    offset: safeOffset,
+    hasMore: safeOffset + safeLimit < total,
+    querySource: 'relational-sql',
+  };
+}
+
 function createSchema(database) {
   database.run(`
     PRAGMA foreign_keys = ON;
@@ -530,6 +580,9 @@ export async function openSqliteStateStore({ databaseFile, legacyJsonFile, defau
     },
     getNotificationsPage(options) {
       return relationalNotificationsPage(database, options);
+    },
+    getUsersPage(options) {
+      return relationalUsersPage(database, options);
     },
     save(nextState) {
       persistState(database, nextState);

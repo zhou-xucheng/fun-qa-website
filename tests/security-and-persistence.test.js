@@ -492,6 +492,27 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     assert.equal(overview.payload.data.storage.adminReadModel, 'relational-sql')
     assert.equal(overview.payload.data.querySource, 'relational-sql')
     assert.equal(overview.payload.data.pendingReports, 2)
+    const firstUserPage = await request(port, '/api/admin/users?limit=1&offset=0', {
+      token: alice.payload.data.token,
+    })
+    assert.equal(firstUserPage.status, 200)
+    assert.equal(firstUserPage.payload.data.length, 1)
+    assert.equal('passwordHash' in firstUserPage.payload.data[0], false)
+    assert.equal('password' in firstUserPage.payload.data[0], false)
+    assert.deepEqual(firstUserPage.payload.meta, {
+      total: overview.payload.data.users,
+      limit: 1,
+      offset: 0,
+      hasMore: true,
+      querySource: 'relational-sql',
+    })
+    const filteredUsers = await request(port, '/api/admin/users?role=user&q=audit_bob', {
+      token: alice.payload.data.token,
+    })
+    assert.equal(filteredUsers.status, 200)
+    assert.equal(filteredUsers.payload.data.length, 1)
+    assert.equal(filteredUsers.payload.data[0].id, bob.payload.data.user.id)
+    assert.equal(filteredUsers.payload.data[0].role, 'user')
     const firstReportPage = await request(port, '/api/admin/reports?status=pending&limit=1&offset=0', {
       token: alice.payload.data.token,
     })
@@ -695,6 +716,58 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     assert.deepEqual(editAudits.payload.data[0].metadata.changedFields, ['title'])
     assert.equal(editAudits.payload.data[0].metadata.beforeRevision, editableContent.payload.data.revision)
     assert.equal(editAudits.payload.data[0].metadata.afterRevision, edited.payload.data.revision)
+
+    const missingRolePrecondition = await request(port, `/api/admin/users/${bob.payload.data.user.id}/role`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { role: 'admin', reason: '集成测试授权' },
+    })
+    assert.equal(missingRolePrecondition.status, 428)
+    const shortRoleReason = await request(port, `/api/admin/users/${bob.payload.data.user.id}/role`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { role: 'admin', expectedRole: 'user', reason: '短' },
+    })
+    assert.equal(shortRoleReason.status, 400)
+    const promoted = await request(port, `/api/admin/users/${bob.payload.data.user.id}/role`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { role: 'admin', expectedRole: 'user', reason: '集成测试授权管理员' },
+    })
+    assert.equal(promoted.status, 200)
+    assert.equal(promoted.payload.data.user.role, 'admin')
+    assert.match(promoted.payload.data.auditId, /^audit-/)
+    const staleRoleChange = await request(port, `/api/admin/users/${bob.payload.data.user.id}/role`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { role: 'admin', expectedRole: 'user', reason: '模拟并发角色覆盖' },
+    })
+    assert.equal(staleRoleChange.status, 409)
+    assert.equal(staleRoleChange.payload.currentRole, 'admin')
+    const selfRoleChange = await request(port, `/api/admin/users/${alice.payload.data.user.id}/role`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { role: 'user', expectedRole: 'admin', reason: '不得修改当前管理员' },
+    })
+    assert.equal(selfRoleChange.status, 409)
+    const roleAudits = await request(port, '/api/admin/audit-log?action=user.role_changed&targetType=user', {
+      token: alice.payload.data.token,
+    })
+    assert.equal(roleAudits.status, 200)
+    assert.equal(roleAudits.payload.data.length, 1)
+    assert.equal(roleAudits.payload.data[0].targetId, bob.payload.data.user.id)
+    assert.equal(roleAudits.payload.data[0].reason, '集成测试授权管理员')
+    assert.deepEqual(roleAudits.payload.data[0].metadata, {
+      beforeRole: 'user',
+      afterRole: 'admin',
+    })
+
+    await stopServer(server)
+    server = startServer(port, databaseFile, { ADMIN_USER_IDS: alice.payload.data.user.id })
+    await waitForHealth(port, server)
+    const persistedAdminAccess = await request(port, '/api/admin/overview', {
+      token: bob.payload.data.token,
+    })
+    assert.equal(persistedAdminAccess.status, 200)
+    assert.equal(
+      readSqlitePayloads(databaseFile, 'users').find(item => item.id === bob.payload.data.user.id).role,
+      'admin',
+    )
   } finally {
     await stopServer(server)
     rmSync(directory, { recursive: true, force: true })

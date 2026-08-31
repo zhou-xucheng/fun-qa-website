@@ -6,6 +6,12 @@ import { getDB } from './db.js';
 const router = Router();
 const MAX_AUDIT_EXPORT_ROWS = 1000;
 
+function configuredAdminIds() {
+  return new Set(
+    (process.env.ADMIN_USER_IDS || '').split(',').map(value => value.trim()).filter(Boolean),
+  );
+}
+
 function csvCell(value) {
   const raw = value === null || value === undefined ? '' : String(value);
   const protectedValue = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
@@ -34,10 +40,7 @@ function auditCsv(items) {
 function requireAdmin(req, res, next) {
   const db = getDB();
   const user = db.state.users.find(item => item.id === req.auth.userId);
-  const configuredAdminIds = new Set(
-    (process.env.ADMIN_USER_IDS || '').split(',').map(value => value.trim()).filter(Boolean),
-  );
-  if (user?.role !== 'admin' && !configuredAdminIds.has(req.auth.userId)) {
+  if (user?.role !== 'admin' && !configuredAdminIds().has(req.auth.userId)) {
     return res.status(403).json({ success: false, message: '仅管理员可访问审计数据' });
   }
   next();
@@ -47,6 +50,55 @@ router.use(requireAuth, requireAdmin);
 
 router.get('/overview', (req, res) => {
   res.json({ success: true, data: getDB().getAdminOverview() });
+});
+
+router.get('/users', (req, res) => {
+  const page = getDB().getUsersPage({
+    limit: req.query.limit,
+    offset: req.query.offset,
+    role: req.query.role,
+    query: req.query.q,
+  });
+  res.json({
+    success: true,
+    data: page.items.map(user => ({
+      ...user,
+      configuredAdmin: configuredAdminIds().has(user.id),
+    })),
+    meta: {
+      total: page.total,
+      limit: page.limit,
+      offset: page.offset,
+      hasMore: page.hasMore,
+      querySource: page.querySource,
+    },
+  });
+});
+
+router.patch('/users/:id/role', (req, res) => {
+  if (req.params.id === req.auth.userId) {
+    return res.status(409).json({ success: false, message: '不能在当前会话中修改自己的管理员角色' });
+  }
+  if (configuredAdminIds().has(req.params.id)) {
+    return res.status(409).json({
+      success: false,
+      message: '该用户由 ADMIN_USER_IDS 授权，需修改部署环境配置而不是数据库角色',
+    });
+  }
+  const result = getDB().updateUserRole(req.params.id, {
+    role: req.body?.role,
+    expectedRole: req.body?.expectedRole,
+    reason: req.body?.reason,
+    actorId: req.auth.userId,
+  });
+  if (!result.success) {
+    return res.status(result.status).json({
+      success: false,
+      message: result.message,
+      ...(result.currentRole ? { currentRole: result.currentRole } : {}),
+    });
+  }
+  return res.json({ success: true, data: result });
 });
 
 router.get('/reports', (req, res) => {
