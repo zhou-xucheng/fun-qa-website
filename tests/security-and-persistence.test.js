@@ -362,6 +362,11 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
         content: '这是一条用于分别验证回答删除路径且长度足够的回答内容。',
       },
     })
+    const secondReport = await request(port, `/api/answers/${secondAnswer.payload.data.id}/report`, {
+      method: 'POST', token: alice.payload.data.token,
+      body: { reason: '用于验证举报队列按内容类型筛选和分页元数据' },
+    })
+    assert.equal(secondReport.status, 200)
     const secondComment = await request(port, '/api/comments', {
       method: 'POST', token: alice.payload.data.token,
       body: { answerId: secondAnswer.payload.data.id, content: '这是一条用于单独删除验证的评论内容' },
@@ -410,12 +415,36 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     const overview = await request(port, '/api/admin/overview', { token: alice.payload.data.token })
     assert.equal(overview.status, 200)
     assert.equal(overview.payload.data.storage.engine, 'SQLite (sql.js)')
-    assert.equal(overview.payload.data.pendingReports, 1)
-    const pendingReports = await request(port, '/api/admin/reports?status=pending', {
+    assert.equal(overview.payload.data.pendingReports, 2)
+    const firstReportPage = await request(port, '/api/admin/reports?status=pending&limit=1&offset=0', {
+      token: alice.payload.data.token,
+    })
+    assert.equal(firstReportPage.status, 200)
+    assert.equal(firstReportPage.payload.data.length, 1)
+    assert.deepEqual(firstReportPage.payload.meta, {
+      total: 2,
+      limit: 1,
+      offset: 0,
+      hasMore: true,
+    })
+    const secondReportPage = await request(port, '/api/admin/reports?status=pending&limit=1&offset=1', {
+      token: alice.payload.data.token,
+    })
+    assert.equal(secondReportPage.status, 200)
+    assert.equal(secondReportPage.payload.data.length, 1)
+    assert.deepEqual(secondReportPage.payload.meta, {
+      total: 2,
+      limit: 1,
+      offset: 1,
+      hasMore: false,
+    })
+    assert.notEqual(firstReportPage.payload.data[0].id, secondReportPage.payload.data[0].id)
+    const pendingReports = await request(port, '/api/admin/reports?status=pending&targetType=question', {
       token: alice.payload.data.token,
     })
     assert.equal(pendingReports.status, 200)
     assert.equal(pendingReports.payload.data.length, 1)
+    assert.equal(pendingReports.payload.meta.total, 1)
     const reportId = pendingReports.payload.data[0].id
     const missingResolutionNote = await request(port, `/api/admin/reports/${reportId}`, {
       method: 'PATCH', token: alice.payload.data.token,

@@ -50,12 +50,22 @@ router.get('/overview', (req, res) => {
 });
 
 router.get('/reports', (req, res) => {
-  const data = getDB().getReports({
+  const page = getDB().getReportsPage({
     limit: req.query.limit,
+    offset: req.query.offset,
     status: req.query.status,
     targetType: req.query.targetType,
   });
-  res.json({ success: true, data });
+  res.json({
+    success: true,
+    data: page.items,
+    meta: {
+      total: page.total,
+      limit: page.limit,
+      offset: page.offset,
+      hasMore: page.hasMore,
+    },
+  });
 });
 
 router.get('/audit-log', (req, res) => {

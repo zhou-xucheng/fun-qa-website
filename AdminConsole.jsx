@@ -6,6 +6,7 @@ import {
 import { api } from './clientApi.js'
 
 const typeLabel = { question: '问题', answer: '回答', comment: '评论', audit_log: '审计日志' }
+const REPORT_PAGE_SIZE = 10
 const AUDIT_PAGE_SIZE = 10
 
 function Metric({ label, value, detail }) {
@@ -25,6 +26,9 @@ function EmptyLine({ children }) {
 export default function AdminConsole() {
   const [overview, setOverview] = useState(null)
   const [reports, setReports] = useState([])
+  const [reportTargetType, setReportTargetType] = useState('')
+  const [reportOffset, setReportOffset] = useState(0)
+  const [reportMeta, setReportMeta] = useState({ total: 0, limit: REPORT_PAGE_SIZE, offset: 0, hasMore: false })
   const [deleted, setDeleted] = useState([])
   const [audits, setAudits] = useState([])
   const [auditAction, setAuditAction] = useState('')
@@ -45,7 +49,12 @@ export default function AdminConsole() {
     try {
       const [overviewResult, reportsResult, deletedResult, auditsResult] = await Promise.all([
         api.getAdminOverview(),
-        api.getAdminReports({ status: 'pending', limit: 50 }),
+        api.getAdminReports({
+          status: 'pending',
+          limit: REPORT_PAGE_SIZE,
+          offset: reportOffset,
+          targetType: reportTargetType || undefined,
+        }),
         api.getAdminDeletedContent({ limit: 50 }),
         api.getAdminAuditLog({
           limit: AUDIT_PAGE_SIZE,
@@ -56,6 +65,12 @@ export default function AdminConsole() {
       ])
       setOverview(overviewResult.data)
       setReports(reportsResult.data || [])
+      setReportMeta(reportsResult.meta || {
+        total: (reportsResult.data || []).length,
+        limit: REPORT_PAGE_SIZE,
+        offset: reportOffset,
+        hasMore: false,
+      })
       setDeleted(deletedResult.data || [])
       setAudits(auditsResult.data || [])
       setAuditMeta(auditsResult.meta || {
@@ -72,7 +87,7 @@ export default function AdminConsole() {
     } finally {
       setLoading(false)
     }
-  }, [auditAction, auditTargetType, auditOffset])
+  }, [auditAction, auditTargetType, auditOffset, reportOffset, reportTargetType])
 
   useEffect(() => { load() }, [load])
 
@@ -86,7 +101,11 @@ export default function AdminConsole() {
         expectedStatus: 'pending',
       })
       setNotice(`举报已${status === 'resolved' ? '确认处理' : '驳回'}，操作已写入审计日志。`)
-      await load()
+      if (reports.length === 1 && reportOffset > 0) {
+        setReportOffset(Math.max(0, reportOffset - REPORT_PAGE_SIZE))
+      } else {
+        await load()
+      }
     } catch (requestError) {
       if (requestError.response?.status === 409) {
         await load()
@@ -256,12 +275,23 @@ export default function AdminConsole() {
             <div className="grid xl:grid-cols-[1.25fr_0.75fr] gap-12 xl:gap-16">
               <div className="space-y-14">
                 <section>
-                  <div className="flex items-end justify-between gap-4 mb-5">
+                  <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-5">
                     <div>
                       <div className="flex items-center gap-2 text-[#c64b21] font-bold text-sm"><AlertTriangle size={17} /> 举报队列</div>
                       <h2 className="mt-1 text-2xl font-black">先记录理由，再给结论</h2>
                     </div>
-                    <span className="text-sm tabular-nums">{reports.length} pending</span>
+                    <label className="text-[11px] font-bold tracking-[0.08em] text-[#5f584d]">
+                      内容类型
+                      <select value={reportTargetType}
+                        onChange={event => { setReportTargetType(event.target.value); setReportOffset(0) }}
+                        aria-label="举报内容类型筛选"
+                        className="mt-1 block min-w-36 bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-xs text-[#1e1b16] outline-none focus:border-[#c64b21]">
+                        <option value="">全部类型</option>
+                        <option value="question">问题</option>
+                        <option value="answer">回答</option>
+                        <option value="comment">评论</option>
+                      </select>
+                    </label>
                   </div>
                   {reports.length === 0 ? <EmptyLine>当前没有待处理举报。新的举报会在这里按时间倒序出现。</EmptyLine> : (
                     <div className="divide-y divide-[#bcb3a4] border-y border-[#1e1b16]">
@@ -347,6 +377,23 @@ export default function AdminConsole() {
                       ))}
                     </div>
                   )}
+                  <div className="mt-3 flex items-center justify-between gap-3 text-[11px] text-[#756e62]">
+                    <span>
+                      第 {Math.floor(reportMeta.offset / reportMeta.limit) + 1} 页 · 本页 {reports.length} / 共 {reportMeta.total} 条待处理
+                    </span>
+                    <div className="flex gap-2">
+                      <button type="button" disabled={reportMeta.offset === 0}
+                        onClick={() => setReportOffset(Math.max(0, reportMeta.offset - reportMeta.limit))}
+                        className="border border-[#a49b8c] px-2 py-1 font-bold text-[#1e1b16] disabled:opacity-35">
+                        上一页
+                      </button>
+                      <button type="button" disabled={!reportMeta.hasMore}
+                        onClick={() => setReportOffset(reportMeta.offset + reportMeta.limit)}
+                        className="border border-[#a49b8c] px-2 py-1 font-bold text-[#1e1b16] disabled:opacity-35">
+                        下一页
+                      </button>
+                    </div>
+                  </div>
                 </section>
 
                 <section>
