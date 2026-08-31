@@ -1,0 +1,234 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  AlertTriangle, ArchiveRestore, Check, CircleSlash, Database, FileClock,
+  RefreshCw, ShieldCheck, Users,
+} from 'lucide-react'
+import { api } from './clientApi.js'
+
+const typeLabel = { question: '问题', answer: '回答', comment: '评论' }
+
+function Metric({ label, value, detail }) {
+  return (
+    <div className="border-t border-[#1e1b16] pt-3">
+      <div className="text-[11px] tracking-[0.18em] uppercase text-[#756e62]">{label}</div>
+      <div className="mt-1 text-3xl font-black tabular-nums text-[#1e1b16]">{value}</div>
+      <div className="mt-1 text-xs text-[#756e62]">{detail}</div>
+    </div>
+  )
+}
+
+function EmptyLine({ children }) {
+  return <p className="py-8 text-sm text-[#756e62] border-y border-dashed border-[#bcb3a4]">{children}</p>
+}
+
+export default function AdminConsole() {
+  const [overview, setOverview] = useState(null)
+  const [reports, setReports] = useState([])
+  const [deleted, setDeleted] = useState([])
+  const [audits, setAudits] = useState([])
+  const [notes, setNotes] = useState({})
+  const [loading, setLoading] = useState(true)
+  const [workingId, setWorkingId] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [overviewResult, reportsResult, deletedResult, auditsResult] = await Promise.all([
+        api.getAdminOverview(),
+        api.getAdminReports({ status: 'pending', limit: 50 }),
+        api.getAdminDeletedContent({ limit: 50 }),
+        api.getAdminAuditLog({ limit: 30 }),
+      ])
+      setOverview(overviewResult.data)
+      setReports(reportsResult.data || [])
+      setDeleted(deletedResult.data || [])
+      setAudits(auditsResult.data || [])
+    } catch (requestError) {
+      const status = requestError.response?.status
+      setError(status === 403
+        ? '当前账号没有管理员权限。请使用已配置 ADMIN_USER_IDS 或 role=admin 的账号登录。'
+        : '治理数据加载失败，请确认 API 正在运行后重试。')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  const resolveReport = async (report, status) => {
+    setWorkingId(report.id)
+    setNotice('')
+    try {
+      await api.resolveAdminReport(report.id, { status, note: notes[report.id] || '' })
+      setNotice(`举报已${status === 'resolved' ? '确认处理' : '驳回'}，操作已写入审计日志。`)
+      await load()
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || '举报处理失败')
+    } finally {
+      setWorkingId('')
+    }
+  }
+
+  const restoreContent = async item => {
+    setWorkingId(item.id)
+    setNotice('')
+    try {
+      const result = await api.restoreAdminContent(item.type, item.id)
+      const count = result.data?.restored?.length || 1
+      setNotice(`已恢复 ${count} 条关联记录，操作已写入审计日志。`)
+      await load()
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || '内容恢复失败')
+    } finally {
+      setWorkingId('')
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f4efe5] text-[#1e1b16]">
+      <div className="max-w-7xl mx-auto px-4 sm:px-8 py-10 sm:py-16">
+        <header className="grid lg:grid-cols-[1.35fr_0.65fr] gap-10 items-end pb-8 border-b-2 border-[#1e1b16]">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-[#c64b21]">
+              <ShieldCheck size={18} /> 社区治理 / V2
+            </div>
+            <h1 className="mt-3 text-4xl sm:text-6xl font-black leading-[0.95] tracking-[-0.04em]">
+              让每次处理<br />都有证据可回看
+            </h1>
+          </div>
+          <div className="lg:pb-1">
+            <p className="text-sm leading-7 text-[#5f584d]">
+              举报结论、软删除恢复和管理员动作统一进入审计链。这里是人工治理工具，不是自动判罚模型。
+            </p>
+            <button onClick={load} disabled={loading}
+              className="mt-4 inline-flex items-center gap-2 text-sm font-bold border-b border-[#1e1b16] pb-1 disabled:opacity-50">
+              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} /> 刷新治理数据
+            </button>
+          </div>
+        </header>
+
+        {error && (
+          <div role="alert" className="my-6 border border-[#c64b21] bg-[#fff8ee] px-4 py-3 text-sm text-[#7f2f16]">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div role="status" className="my-6 border border-[#62754a] bg-[#f4f7ea] px-4 py-3 text-sm text-[#344226]">
+            {notice}
+          </div>
+        )}
+
+        {loading && !overview ? (
+          <p className="py-20 text-[#756e62]">正在读取治理证据…</p>
+        ) : overview && (
+          <>
+            <section aria-label="治理概况" className="grid grid-cols-2 lg:grid-cols-5 gap-x-6 gap-y-8 py-10">
+              <Metric label="待处理举报" value={overview.pendingReports} detail="需要人工给出结论" />
+              <Metric label="有效问题" value={overview.active.questions} detail={`已删除 ${overview.deleted.questions}`} />
+              <Metric label="有效回答" value={overview.active.answers} detail={`已删除 ${overview.deleted.answers}`} />
+              <Metric label="有效评论" value={overview.active.comments} detail={`已删除 ${overview.deleted.comments}`} />
+              <Metric label="审计事件" value={overview.audits} detail={`SQLite schema v${overview.storage.schemaVersion}`} />
+            </section>
+
+            <div className="grid xl:grid-cols-[1.25fr_0.75fr] gap-12 xl:gap-16">
+              <div className="space-y-14">
+                <section>
+                  <div className="flex items-end justify-between gap-4 mb-5">
+                    <div>
+                      <div className="flex items-center gap-2 text-[#c64b21] font-bold text-sm"><AlertTriangle size={17} /> 举报队列</div>
+                      <h2 className="mt-1 text-2xl font-black">先记录理由，再给结论</h2>
+                    </div>
+                    <span className="text-sm tabular-nums">{reports.length} pending</span>
+                  </div>
+                  {reports.length === 0 ? <EmptyLine>当前没有待处理举报。新的举报会在这里按时间倒序出现。</EmptyLine> : (
+                    <div className="divide-y divide-[#bcb3a4] border-y border-[#1e1b16]">
+                      {reports.map(report => (
+                        <article key={report.id} className="py-5 grid sm:grid-cols-[1fr_15rem] gap-5">
+                          <div>
+                            <div className="text-xs font-bold tracking-wider text-[#c64b21]">
+                              {typeLabel[report.targetType] || report.targetType} · {report.targetId}
+                            </div>
+                            <p className="mt-2 font-bold leading-6">{report.reason}</p>
+                            <p className="mt-2 text-xs text-[#756e62]">举报人 {report.reporterId} · {new Date(report.createdAt).toLocaleString('zh-CN')}</p>
+                          </div>
+                          <div>
+                            <label className="text-xs font-bold text-[#5f584d]" htmlFor={`note-${report.id}`}>处理备注</label>
+                            <textarea id={`note-${report.id}`} value={notes[report.id] || ''}
+                              onChange={event => setNotes(current => ({ ...current, [report.id]: event.target.value }))}
+                              placeholder="事实、规则条款或复核说明"
+                              className="mt-1 w-full min-h-20 resize-y bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-sm outline-none focus:border-[#c64b21]" />
+                            <div className="mt-2 flex gap-2">
+                              <button disabled={workingId === report.id} onClick={() => resolveReport(report, 'resolved')}
+                                className="flex-1 inline-flex items-center justify-center gap-1 bg-[#1e1b16] text-[#fffaf1] px-3 py-2 text-xs font-bold disabled:opacity-50">
+                                <Check size={14} /> 确认处理
+                              </button>
+                              <button disabled={workingId === report.id} onClick={() => resolveReport(report, 'dismissed')}
+                                className="inline-flex items-center justify-center gap-1 border border-[#1e1b16] px-3 py-2 text-xs font-bold disabled:opacity-50">
+                                <CircleSlash size={14} /> 驳回
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section>
+                  <div className="flex items-center gap-2 text-[#c64b21] font-bold text-sm"><ArchiveRestore size={17} /> 恢复站</div>
+                  <h2 className="mt-1 mb-5 text-2xl font-black">软删除内容仍可追溯</h2>
+                  {deleted.length === 0 ? <EmptyLine>没有待恢复内容。删除操作仍会保留在审计日志中。</EmptyLine> : (
+                    <div className="divide-y divide-[#bcb3a4] border-y border-[#1e1b16]">
+                      {deleted.map(item => (
+                        <div key={`${item.type}-${item.id}`} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#c64b21]">{typeLabel[item.type]} · {item.id}</div>
+                            <p className="mt-1 font-bold truncate">{item.title || item.content || '无摘要'}</p>
+                            <p className="mt-1 text-xs text-[#756e62]">{item.deletionReason} · {new Date(item.deletedAt).toLocaleString('zh-CN')}</p>
+                          </div>
+                          <button disabled={workingId === item.id} onClick={() => restoreContent(item)}
+                            className="shrink-0 inline-flex items-center justify-center gap-2 border border-[#1e1b16] px-4 py-2 text-sm font-bold hover:bg-[#1e1b16] hover:text-[#fffaf1] disabled:opacity-50">
+                            <ArchiveRestore size={16} /> 恢复
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              <aside className="xl:border-l xl:border-[#a49b8c] xl:pl-10">
+                <div className="flex items-center gap-2 text-[#c64b21] font-bold text-sm"><FileClock size={17} /> 最近审计</div>
+                <h2 className="mt-1 text-2xl font-black">谁，在何时，做了什么</h2>
+                <ol className="mt-6 space-y-0">
+                  {audits.map((audit, index) => (
+                    <li key={audit.id} className="grid grid-cols-[2.2rem_1fr] gap-3 pb-6">
+                      <div className="text-xs font-black tabular-nums text-[#c64b21] pt-0.5">{String(index + 1).padStart(2, '0')}</div>
+                      <div className="border-b border-[#c8c0b3] pb-5">
+                        <div className="font-bold text-sm">{audit.action}</div>
+                        <div className="mt-1 text-xs leading-5 text-[#756e62]">
+                          {audit.targetType} · {audit.targetId}<br />
+                          操作者 {audit.actorId} · {new Date(audit.createdAt).toLocaleString('zh-CN')}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                {audits.length === 0 && <EmptyLine>暂无审计事件。</EmptyLine>}
+
+                <div className="mt-10 border-t-2 border-[#1e1b16] pt-5 space-y-3 text-sm text-[#5f584d]">
+                  <div className="flex items-center gap-2 font-bold text-[#1e1b16]"><Database size={16} /> {overview.storage.engine}</div>
+                  <div className="flex items-center gap-2"><Users size={16} /> {overview.users} 个账号记录</div>
+                  <p className="text-xs leading-5">管理员操作会落入关系库审计表。界面只证明本地治理链路可用，不等同生产权限审计或合规认证。</p>
+                </div>
+              </aside>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

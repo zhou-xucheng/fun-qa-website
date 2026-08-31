@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Home, MessageCircle, Bell, User, LogIn, Menu, X, Search, Plus, ChevronDown, LogOut, Sun, Moon } from 'lucide-react'
+import { Home, MessageCircle, Bell, User, LogIn, Menu, X, Search, Plus, ChevronDown, LogOut, Sun, Moon, ShieldCheck } from 'lucide-react'
 import NotificationCenter from './NotificationCenter'
 import { authStore, api } from './clientApi.js'
 import { APP_INFO } from './constants.js'
@@ -160,6 +160,11 @@ export default function Header() {
                           className="flex items-center gap-3 px-4 py-2 rounded-lg hover:bg-white/5 text-gray-300 transition-colors"
                           onClick={() => setShowUserMenu(false)}>
                           <User size={18} /> 我的主页
+                        </Link>
+                        <Link to="/admin"
+                          className="flex items-center gap-3 px-4 py-2 rounded-lg hover:bg-white/5 text-amber-300 transition-colors"
+                          onClick={() => setShowUserMenu(false)}>
+                          <ShieldCheck size={18} /> 社区治理台
                         </Link>
                         <button onClick={handleLogout}
                           className="w-full flex items-center gap-3 px-4 py-2 rounded-lg hover:bg-white/5 text-red-400 transition-colors">

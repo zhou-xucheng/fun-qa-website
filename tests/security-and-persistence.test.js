@@ -4,16 +4,19 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import initSqlJs from 'sql.js'
+
+const SQL = await initSqlJs()
 
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
 
-function startServer(port, dataFile, extraEnv = {}) {
+function startServer(port, databaseFile, extraEnv = {}) {
   return spawn(process.execPath, ['index.js'], {
     cwd: process.cwd(),
     env: {
       ...process.env,
       PORT: String(port),
-      DATA_FILE: dataFile,
+      DB_FILE: databaseFile,
       JWT_SECRET: 'integration-test-secret-with-sufficient-length',
       NODE_ENV: 'test',
       ALLOW_QUICK_LOGIN: 'false',
@@ -21,6 +24,26 @@ function startServer(port, dataFile, extraEnv = {}) {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+}
+
+function readSqlitePayloads(databaseFile, table) {
+  const database = new SQL.Database(readFileSync(databaseFile))
+  const statement = database.prepare(`SELECT payload FROM ${table} ORDER BY position`)
+  const values = []
+  try {
+    while (statement.step()) values.push(JSON.parse(statement.getAsObject().payload))
+  } finally {
+    statement.free()
+    database.close()
+  }
+  return values
+}
+
+function listSqliteTables(databaseFile) {
+  const database = new SQL.Database(readFileSync(databaseFile))
+  const result = database.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+  database.close()
+  return result[0].values.map(([name]) => name)
 }
 
 async function waitForHealth(port, child) {
@@ -57,9 +80,9 @@ async function request(port, path, { method = 'GET', token, body } = {}) {
 
 test('accounts, ownership and reports remain protected and durable', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'fun-qa-test-'))
-  const dataFile = join(directory, 'data.json')
+  const databaseFile = join(directory, 'data.sqlite')
   const port = 36000 + Math.floor(Math.random() * 3000)
-  let server = startServer(port, dataFile)
+  let server = startServer(port, databaseFile)
 
   try {
     await waitForHealth(port, server)
@@ -111,30 +134,71 @@ test('accounts, ownership and reports remain protected and durable', async () =>
     assert.equal(duplicateReport.status, 409)
 
     await stopServer(server)
-    server = startServer(port, dataFile)
+    server = startServer(port, databaseFile)
     await waitForHealth(port, server)
 
     const persisted = await request(port, `/api/questions/${questionId}`)
     assert.equal(persisted.status, 200)
     assert.equal(persisted.payload.data.title, '这是一个用于权限验收的问题')
+    const tables = listSqliteTables(databaseFile)
+    for (const table of ['users', 'questions', 'answers', 'comments', 'tags', 'notifications', 'audits']) {
+      assert.ok(tables.includes(table), `missing relational table ${table}`)
+    }
   } finally {
     await stopServer(server)
     rmSync(directory, { recursive: true, force: true })
   }
 })
 
-test('a corrupt data file stops startup without being overwritten', async () => {
+test('legacy JSON is imported once into relational SQLite tables', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'fun-qa-migration-test-'))
+  const databaseFile = join(directory, 'data.sqlite')
+  const legacyFile = join(directory, 'legacy.json')
+  const port = 35000 + Math.floor(Math.random() * 800)
+  const legacyState = {
+    users: [{ id: 'legacy-user', username: '旧数据用户', password: '', role: 'admin' }],
+    categories: [{ id: 'legacy-category', name: '旧分类', slug: 'legacy', order: 1 }],
+    questions: [{
+      id: 'legacy-question', title: '从 JSON 迁移的问题', content: '迁移内容',
+      authorId: 'legacy-user', categoryId: 'legacy-category', tags: ['迁移'], createdAt: '2026-08-31T00:00:00Z',
+    }],
+    answers: [], comments: [], notifications: [], favorites: [], upvotedQuestions: [],
+    upvotedAnswers: [], reports: [], publishLog: [], auditLog: [],
+  }
+  writeFileSync(legacyFile, JSON.stringify(legacyState), 'utf8')
+  let server = startServer(port, databaseFile, { LEGACY_DATA_FILE: legacyFile })
+
+  try {
+    await waitForHealth(port, server)
+    const health = await request(port, '/api/health')
+    assert.equal(health.payload.dataStore.migratedFromLegacyJson, true)
+    assert.equal((await request(port, '/api/questions/legacy-question')).status, 200)
+    assert.ok(listSqliteTables(databaseFile).includes('tags'))
+    assert.equal(readSqlitePayloads(databaseFile, 'questions')[0].title, '从 JSON 迁移的问题')
+
+    await stopServer(server)
+    writeFileSync(legacyFile, '{now invalid on purpose', 'utf8')
+    server = startServer(port, databaseFile, { LEGACY_DATA_FILE: legacyFile })
+    await waitForHealth(port, server)
+    assert.equal((await request(port, '/api/questions/legacy-question')).status, 200)
+  } finally {
+    await stopServer(server)
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a corrupt SQLite file stops startup without being overwritten', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'fun-qa-corrupt-test-'))
-  const dataFile = join(directory, 'data.json')
-  const original = '{this is intentionally invalid json'
-  writeFileSync(dataFile, original, 'utf8')
+  const databaseFile = join(directory, 'data.sqlite')
+  const original = 'this is intentionally not a sqlite database'
+  writeFileSync(databaseFile, original, 'utf8')
   const port = 39000 + Math.floor(Math.random() * 1000)
-  const server = startServer(port, dataFile)
+  const server = startServer(port, databaseFile)
 
   try {
     const exitCode = await new Promise(resolve => server.once('exit', resolve))
     assert.notEqual(exitCode, 0)
-    assert.equal(readFileSync(dataFile, 'utf8'), original)
+    assert.equal(readFileSync(databaseFile, 'utf8'), original)
   } finally {
     await stopServer(server)
     rmSync(directory, { recursive: true, force: true })
@@ -143,9 +207,9 @@ test('a corrupt data file stops startup without being overwritten', async () => 
 
 test('soft deletion hides cascaded content while preserving an admin audit trail', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'fun-qa-soft-delete-test-'))
-  const dataFile = join(directory, 'data.json')
+  const databaseFile = join(directory, 'data.sqlite')
   const port = 40000 + Math.floor(Math.random() * 1000)
-  let server = startServer(port, dataFile)
+  let server = startServer(port, databaseFile)
 
   try {
     await waitForHealth(port, server)
@@ -178,6 +242,11 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
       body: { answerId, content: '用于级联测试的评论内容足够长' },
     })
     assert.equal(comment.status, 200)
+    const moderationReport = await request(port, `/api/questions/${questionId}/report`, {
+      method: 'POST', token: bob.payload.data.token,
+      body: { reason: '用于验证管理员举报处理队列和审计记录' },
+    })
+    assert.equal(moderationReport.status, 200)
 
     const secondQuestion = await request(port, '/api/questions', {
       method: 'POST', token: alice.payload.data.token,
@@ -220,18 +289,36 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     const hiddenComments = await request(port, `/api/comments/by-answer/${answerId}`)
     assert.deepEqual(hiddenComments.payload.data, [])
 
-    const persisted = JSON.parse(readFileSync(dataFile, 'utf8'))
-    assert.ok(persisted.questions.find(item => item.id === questionId)?.deletedAt)
-    assert.ok(persisted.answers.find(item => item.id === answerId)?.deletedAt)
-    assert.ok(persisted.comments.find(item => item.id === comment.payload.data.id)?.deletedAt)
-    assert.equal(persisted.auditLog.length, 3)
-    const questionAudit = persisted.auditLog.find(item => item.targetId === questionId)
+    const persistedQuestions = readSqlitePayloads(databaseFile, 'questions')
+    const persistedAnswers = readSqlitePayloads(databaseFile, 'answers')
+    const persistedComments = readSqlitePayloads(databaseFile, 'comments')
+    const persistedAudits = readSqlitePayloads(databaseFile, 'audits')
+    assert.ok(persistedQuestions.find(item => item.id === questionId)?.deletedAt)
+    assert.ok(persistedAnswers.find(item => item.id === answerId)?.deletedAt)
+    assert.ok(persistedComments.find(item => item.id === comment.payload.data.id)?.deletedAt)
+    assert.equal(persistedAudits.length, 3)
+    const questionAudit = persistedAudits.find(item => item.targetId === questionId)
     assert.deepEqual(questionAudit.metadata, { cascadedAnswers: 1, cascadedComments: 1 })
-    assert.deepEqual(new Set(persisted.auditLog.map(item => item.targetType)), new Set(['question', 'answer', 'comment']))
+    assert.deepEqual(new Set(persistedAudits.map(item => item.targetType)), new Set(['question', 'answer', 'comment']))
 
     await stopServer(server)
-    server = startServer(port, dataFile, { ADMIN_USER_IDS: alice.payload.data.user.id })
+    server = startServer(port, databaseFile, { ADMIN_USER_IDS: alice.payload.data.user.id })
     await waitForHealth(port, server)
+    const overview = await request(port, '/api/admin/overview', { token: alice.payload.data.token })
+    assert.equal(overview.status, 200)
+    assert.equal(overview.payload.data.storage.engine, 'SQLite (sql.js)')
+    assert.equal(overview.payload.data.pendingReports, 1)
+    const pendingReports = await request(port, '/api/admin/reports?status=pending', {
+      token: alice.payload.data.token,
+    })
+    assert.equal(pendingReports.status, 200)
+    assert.equal(pendingReports.payload.data.length, 1)
+    const resolvedReport = await request(port, `/api/admin/reports/${pendingReports.payload.data[0].id}`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { status: 'resolved', note: '集成测试：已人工复核' },
+    })
+    assert.equal(resolvedReport.status, 200)
+    assert.equal(resolvedReport.payload.data.status, 'resolved')
     const audit = await request(port, '/api/admin/audit-log?targetType=question', {
       token: alice.payload.data.token,
     })
@@ -242,6 +329,24 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     })
     assert.equal(deletedContent.status, 200)
     assert.equal(deletedContent.payload.data[0].id, questionId)
+    const restored = await request(port, `/api/admin/deleted-content/question/${questionId}/restore`, {
+      method: 'POST', token: alice.payload.data.token,
+    })
+    assert.equal(restored.status, 200)
+    assert.deepEqual(
+      new Set(restored.payload.data.restored.map(item => item.type)),
+      new Set(['question', 'answer', 'comment']),
+    )
+    assert.equal((await request(port, `/api/questions/${questionId}`)).status, 200)
+    assert.equal((await request(port, `/api/answers/by-question/${questionId}`)).payload.data.length, 1)
+    assert.equal((await request(port, `/api/comments/by-answer/${answerId}`)).payload.data.length, 1)
+    const edited = await request(port, `/api/admin/content/question/${questionId}`, {
+      method: 'PATCH', token: alice.payload.data.token,
+      body: { title: '管理员修订后的可追溯标题', reason: '集成测试修订' },
+    })
+    assert.equal(edited.status, 200)
+    assert.deepEqual(edited.payload.data.changedFields, ['title'])
+    assert.equal((await request(port, `/api/questions/${questionId}`)).payload.data.title, '管理员修订后的可追溯标题')
   } finally {
     await stopServer(server)
     rmSync(directory, { recursive: true, force: true })

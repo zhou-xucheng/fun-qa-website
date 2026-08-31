@@ -18,6 +18,19 @@ function requireAdmin(req, res, next) {
 
 router.use(requireAuth, requireAdmin);
 
+router.get('/overview', (req, res) => {
+  res.json({ success: true, data: getDB().getAdminOverview() });
+});
+
+router.get('/reports', (req, res) => {
+  const data = getDB().getReports({
+    limit: req.query.limit,
+    status: req.query.status,
+    targetType: req.query.targetType,
+  });
+  res.json({ success: true, data });
+});
+
 router.get('/audit-log', (req, res) => {
   const db = getDB();
   const data = db.getAuditLog({
@@ -35,6 +48,37 @@ router.get('/deleted-content', (req, res) => {
     targetType: req.query.targetType,
   });
   res.json({ success: true, data });
+});
+
+router.patch('/reports/:id', (req, res) => {
+  const result = getDB().resolveReport(req.params.id, {
+    status: req.body?.status,
+    note: req.body?.note,
+    actorId: req.auth.userId,
+  });
+  if (!result.success) return res.status(result.status).json(result);
+  res.json({ success: true, data: result.report });
+});
+
+router.post('/deleted-content/:targetType/:id/restore', (req, res) => {
+  const result = getDB().restoreDeletedContent(
+    req.params.targetType,
+    req.params.id,
+    req.auth.userId,
+  );
+  if (!result.success) return res.status(result.status).json(result);
+  res.json({ success: true, data: result });
+});
+
+router.patch('/content/:targetType/:id', (req, res) => {
+  const result = getDB().updateContent(
+    req.params.targetType,
+    req.params.id,
+    req.body || {},
+    req.auth.userId,
+  );
+  if (!result.success) return res.status(result.status).json(result);
+  res.json({ success: true, data: result });
 });
 
 export default router;

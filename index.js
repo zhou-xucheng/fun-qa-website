@@ -11,7 +11,7 @@ const database = getDB();
 app.disable('x-powered-by');
 app.use(cors({
   origin: CORS_ORIGIN === '*' ? true : CORS_ORIGIN.split(',').map(origin => origin.trim()).filter(Boolean),
-  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   maxAge: 86400,
 }));
@@ -46,11 +46,16 @@ app.use('/api/admin', adminRouter);
 
 // 健康检查
 app.get('/api/health', (req, res) => {
+  const storage = database.getStorageInfo();
   res.json({
     status: 'ok',
     service: 'fun-qa-backend',
     timestamp: new Date().toISOString(),
-    dataStore: 'single-process-file',
+    dataStore: {
+      engine: storage.engine,
+      schemaVersion: storage.schemaVersion,
+      migratedFromLegacyJson: Boolean(storage.migratedFrom),
+    },
   });
 });
 
@@ -100,6 +105,18 @@ app.use((error, req, res, next) => {
   return res.status(500).json({ success: false, message: '服务器内部错误' });
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`✅ 整活研究院 API 运行中: http://localhost:${PORT}`);
 });
+
+function shutdown(signal) {
+  console.log(`[${signal}] 正在关闭 API`);
+  server.close(() => {
+    database.close();
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 5000).unref();
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

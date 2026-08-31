@@ -1,15 +1,18 @@
-import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
+import { openSqliteStateStore } from './sqlite-store.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DATA_FILE = process.env.DATA_FILE
-  ? path.resolve(process.env.DATA_FILE)
+const DATABASE_FILE = process.env.DB_FILE
+  ? path.resolve(process.env.DB_FILE)
+  : path.join(__dirname, 'data', 'fun-qa.sqlite');
+const legacyDataPath = process.env.LEGACY_DATA_FILE || process.env.DATA_FILE;
+const LEGACY_DATA_FILE = legacyDataPath
+  ? path.resolve(legacyDataPath)
   : path.join(__dirname, 'data', 'fun-qa-data.json');
-const DATA_DIR = path.dirname(DATA_FILE);
 
 const DEFAULT_DATA = {
   users: [
@@ -71,21 +74,10 @@ const DEFAULT_DATA = {
 };
 
 class DB {
-  constructor() { this._load(); }
-
-  _load() {
-    try {
-      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-      if (fs.existsSync(DATA_FILE)) {
-        this.state = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-      } else {
-        this.state = JSON.parse(JSON.stringify(DEFAULT_DATA));
-      }
-      this._ensureSchema();
-      if (!fs.existsSync(DATA_FILE)) this._save();
-    } catch (error) {
-      throw new Error(`数据文件加载失败，已停止启动以避免覆盖原数据: ${error.message}`);
-    }
+  constructor(store) {
+    this._store = store;
+    this.state = store.state;
+    this._ensureSchema();
   }
 
   _ensureSchema() {
@@ -123,11 +115,19 @@ class DB {
 
   _save() {
     try {
-      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-      const temporaryFile = `${DATA_FILE}.${process.pid}.tmp`;
-      fs.writeFileSync(temporaryFile, JSON.stringify(this.state, null, 2), 'utf8');
-      fs.renameSync(temporaryFile, DATA_FILE);
-    } catch (e) { console.error('Save error:', e.message); }
+      this._store.save(this.state);
+    } catch (error) {
+      console.error('SQLite save error:', error.message);
+      throw error;
+    }
+  }
+
+  getStorageInfo() {
+    return { ...this._store.info };
+  }
+
+  close() {
+    this._store.close();
   }
 
   _timeAgo(dateStr) {
@@ -666,6 +666,136 @@ class DB {
       .slice(0, safeLimit);
   }
 
+  getAdminOverview() {
+    return {
+      storage: this.getStorageInfo(),
+      users: this.state.users.length,
+      active: {
+        questions: this.state.questions.filter(item => this._isActive(item)).length,
+        answers: this.state.answers.filter(item => this._isActive(item)).length,
+        comments: this.state.comments.filter(item => this._isActive(item)).length,
+      },
+      deleted: {
+        questions: this.state.questions.filter(item => item.deletedAt).length,
+        answers: this.state.answers.filter(item => item.deletedAt).length,
+        comments: this.state.comments.filter(item => item.deletedAt).length,
+      },
+      pendingReports: this.state.reports.filter(item => item.status === 'pending').length,
+      audits: this.state.auditLog.length,
+    };
+  }
+
+  getReports({ limit = 50, status, targetType } = {}) {
+    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+    return this.state.reports
+      .filter(report => !status || report.status === status)
+      .filter(report => !targetType || report.targetType === targetType)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, safeLimit);
+  }
+
+  resolveReport(id, { status, actorId, note }) {
+    if (!['resolved', 'dismissed'].includes(status)) {
+      return { success: false, status: 400, message: '举报状态必须是 resolved 或 dismissed' };
+    }
+    const report = this.state.reports.find(item => item.id === id);
+    if (!report) return { success: false, status: 404, message: '举报不存在' };
+    if (report.status !== 'pending') {
+      return { success: false, status: 409, message: '举报已经处理' };
+    }
+    report.status = status;
+    report.resolvedAt = new Date().toISOString();
+    report.resolvedBy = actorId;
+    report.resolutionNote = String(note || '').trim().slice(0, 500);
+    this._appendAudit({
+      action: `report.${status}`,
+      actorId,
+      targetType: report.targetType,
+      targetId: report.targetId,
+      ownerId: report.reporterId,
+      reason: report.resolutionNote || '管理员处理举报',
+      metadata: { reportId: report.id },
+    });
+    this._save();
+    return { success: true, report };
+  }
+
+  restoreDeletedContent(targetType, id, actorId) {
+    const collectionByType = {
+      question: this.state.questions,
+      answer: this.state.answers,
+      comment: this.state.comments,
+    };
+    const collection = collectionByType[targetType];
+    if (!collection) return { success: false, status: 400, message: '不支持的内容类型' };
+    const record = collection.find(item => item.id === id);
+    if (!record) return { success: false, status: 404, message: '内容不存在' };
+    if (!record.deletedAt) return { success: false, status: 409, message: '内容当前未删除' };
+
+    const restored = [];
+    const restoreRecord = (type, item) => {
+      delete item.deletedAt;
+      delete item.deletedBy;
+      delete item.deletionReason;
+      delete item.deletionCascadeFrom;
+      restored.push({ type, id: item.id });
+    };
+    restoreRecord(targetType, record);
+    if (targetType === 'question') {
+      for (const answer of this.state.answers.filter(item => item.deletionCascadeFrom === id)) {
+        restoreRecord('answer', answer);
+      }
+      for (const comment of this.state.comments.filter(item => item.deletionCascadeFrom === id)) {
+        restoreRecord('comment', comment);
+      }
+    } else if (targetType === 'answer') {
+      for (const comment of this.state.comments.filter(item => item.deletionCascadeFrom === id)) {
+        restoreRecord('comment', comment);
+      }
+    }
+    this._appendAudit({
+      action: 'content.restore',
+      actorId,
+      targetType,
+      targetId: id,
+      ownerId: record.authorId,
+      reason: '管理员恢复软删除内容',
+      metadata: { restored },
+    });
+    this._save();
+    return { success: true, restored };
+  }
+
+  updateContent(targetType, id, changes, actorId) {
+    const collectionByType = {
+      question: this.state.questions,
+      answer: this.state.answers,
+      comment: this.state.comments,
+    };
+    const collection = collectionByType[targetType];
+    if (!collection) return { success: false, status: 400, message: '不支持的内容类型' };
+    const record = collection.find(item => item.id === id && this._isActive(item));
+    if (!record) return { success: false, status: 404, message: '有效内容不存在' };
+    const allowed = targetType === 'question' ? ['title', 'content'] : ['content'];
+    const changedFields = [];
+    for (const field of allowed) {
+      if (typeof changes[field] !== 'string') continue;
+      const value = changes[field].trim();
+      if (!value) return { success: false, status: 400, message: `${field} 不能为空` };
+      record[field] = value.slice(0, field === 'title' ? 120 : 10000);
+      changedFields.push(field);
+    }
+    if (!changedFields.length) return { success: false, status: 400, message: '没有可更新字段' };
+    record.updatedAt = new Date().toISOString();
+    this._appendAudit({
+      action: 'content.admin_edit', actorId, targetType, targetId: id,
+      ownerId: record.authorId, reason: String(changes.reason || '管理员内容修订').slice(0, 500),
+      metadata: { changedFields },
+    });
+    this._save();
+    return { success: true, record, changedFields };
+  }
+
   // ==================== 发布限制系统 ====================
   
   /**
@@ -746,8 +876,12 @@ class DB {
   }
 }
 
-let _instance = null;
+const _store = await openSqliteStateStore({
+  databaseFile: DATABASE_FILE,
+  legacyJsonFile: LEGACY_DATA_FILE,
+  defaultData: DEFAULT_DATA,
+});
+let _instance = new DB(_store);
 export function getDB() {
-  if (!_instance) _instance = new DB();
   return _instance;
 }

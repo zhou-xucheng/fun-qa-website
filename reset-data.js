@@ -6,12 +6,14 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { openSqliteStateStore } from './sqlite-store.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DATA_DIR = path.join(__dirname, './data');
-const DATA_FILE = path.join(DATA_DIR, 'fun-qa-data.json');
+const DATABASE_FILE = process.env.DB_FILE
+  ? path.resolve(process.env.DB_FILE)
+  : path.join(__dirname, 'data', 'fun-qa.sqlite');
 
 // 初始数据 - 只保留默认用户和示例问题
 const INITIAL_DATA = {
@@ -71,16 +73,22 @@ const INITIAL_DATA = {
   reports: []
 };
 
-// 确保目录存在
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(path.dirname(DATABASE_FILE), { recursive: true });
+let backupFile = null;
+if (fs.existsSync(DATABASE_FILE)) {
+  backupFile = `${DATABASE_FILE}.before-reset-${new Date().toISOString().replaceAll(':', '-')}`;
+  fs.renameSync(DATABASE_FILE, backupFile);
 }
-
-// 写入初始数据
-fs.writeFileSync(DATA_FILE, JSON.stringify(INITIAL_DATA, null, 2), 'utf8');
+const store = await openSqliteStateStore({
+  databaseFile: DATABASE_FILE,
+  legacyJsonFile: null,
+  defaultData: INITIAL_DATA,
+});
+store.close();
 
 console.log('✅ 数据已重置！所有调试数据已清除。');
-console.log(`📁 数据文件位置: ${DATA_FILE}`);
+console.log(`📁 SQLite 数据库位置: ${DATABASE_FILE}`);
+if (backupFile) console.log(`🧯 重置前备份: ${backupFile}`);
 console.log(`📊 问题数量: ${INITIAL_DATA.questions.length}`);
 console.log(`📊 回答数量: ${INITIAL_DATA.answers.length}`);
 console.log(`📊 用户数量: ${INITIAL_DATA.users.length}`);

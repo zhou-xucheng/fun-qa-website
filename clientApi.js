@@ -71,6 +71,13 @@ export const api = {
   getUnreadCount: () => http.get('/notifications/unread').then(wrap),
   readAllNotifications: () => http.post('/notifications/read-all').then(wrap),
   createNotification: data => http.post('/notifications', data).then(wrap),
+  getAdminOverview: () => http.get('/admin/overview').then(wrap),
+  getAdminReports: params => http.get('/admin/reports', { params }).then(wrap),
+  getAdminDeletedContent: params => http.get('/admin/deleted-content', { params }).then(wrap),
+  getAdminAuditLog: params => http.get('/admin/audit-log', { params }).then(wrap),
+  resolveAdminReport: (id, data) => http.patch(`/admin/reports/${id}`, data).then(wrap),
+  restoreAdminContent: (targetType, id) => http.post(`/admin/deleted-content/${targetType}/${id}/restore`).then(wrap),
+  updateAdminContent: (targetType, id, data) => http.patch(`/admin/content/${targetType}/${id}`, data).then(wrap),
 }
 
 export default http

@@ -10,6 +10,7 @@ const Home = lazy(() => import('./Home'))
 const QuestionDetail = lazy(() => import('./QuestionDetail'))
 const AskQuestion = lazy(() => import('./AskQuestion'))
 const UserProfile = lazy(() => import('./UserProfile'))
+const AdminConsole = lazy(() => import('./AdminConsole'))
 
 // 懒加载兜底
 const PageLoader = () => (
@@ -48,6 +49,7 @@ function App() {
             <Route path="/question/:id" element={<QuestionDetail />} />
             <Route path="/ask" element={<AskQuestion />} />
             <Route path="/user/:id" element={<UserProfile />} />
+            <Route path="/admin" element={<AdminConsole />} />
           </Routes>
         </Suspense>
       </main>
