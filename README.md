@@ -10,6 +10,7 @@
 - 密码使用 bcrypt 哈希，API 不返回密码字段；JWT 生产环境必须显式配置密钥。
 - 快速登录默认关闭，只能通过前后端两个演示环境变量共同显式开启。
 - 删除接口校验作者权限；问题、回答和评论采用级联软删除，默认查询不可见，同时保留删除人、时间、原因和审计事件。
+- 已删除内容列表按问题、回答、评论从关系表执行联合查询，支持类型筛选、总数与上一页/下一页，不再把固定数量的内存数组误作完整回收站。
 - 管理员可通过 `ADMIN_USER_IDS` 或用户 `role=admin` 访问 `/admin` 治理台，查看概况、待处理举报、软删除内容和审计事件，并处理举报、恢复内容，或在举报条目中读取并修订原内容；修订必须填写理由并进入审计链，普通用户请求返回 403。待处理举报支持按问题、回答、评论筛选，并返回总数、偏移量和下一页状态，避免固定条数截断。内容修订必须携带读取时的版本；举报结论必须填写 4–500 字处理备注并携带 `pending` 前置状态。若另一位管理员已先保存或处理，旧操作返回 409 并刷新最新状态，避免静默覆盖。最近审计区直接展示处理依据、状态变化和修订字段，并可按动作与内容类型调用后端过滤，处理完成后仍能从界面回看结论证据。当前筛选可导出带 UTF-8 BOM 的 CSV，响应同时给出总数、导出数、截断状态、文件 SHA-256 和对应导出事件 ID；导出行为本身会追加 `audit.exported` 事件。单次最多 1000 条，所有单元格均转义并防止公式注入。
 - Vite 开发服务器会把 `/admin`、`/ask`、`/question/:id` 和 `/user/:id` 深链接回退到 React 应用壳，避免与仓库根目录的同名后端模块冲突；直接输入地址或刷新页面都不会返回 JavaScript 源文件。
 - 重复待处理举报会被拒绝。
@@ -46,7 +47,7 @@ npm test
 npm run build
 ```
 
-集成测试使用独立临时 SQLite 文件，覆盖：快速登录默认关闭、弱密码拒绝、密码字段不泄露、内容所有权、重复举报、JSON 一次性迁移、损坏数据库拒绝覆盖、服务重启持久性、关系表存在性，以及问题删除后的级联隐藏、举报分页与类型筛选、举报处理、内容恢复、带理由和版本前置条件的内容修订、旧版本冲突拒绝及管理员审计权限。
+集成测试使用独立临时 SQLite 文件，覆盖：快速登录默认关闭、弱密码拒绝、密码字段不泄露、内容所有权、重复举报、JSON 一次性迁移、损坏数据库拒绝覆盖、服务重启持久性、关系表存在性，以及问题删除后的级联隐藏、已删除内容 SQL 分页与类型筛选、举报分页与类型筛选、举报处理、内容恢复、带理由和版本前置条件的内容修订、旧版本冲突拒绝及管理员审计权限。
 
 ## 数据与安全
 
@@ -62,7 +63,7 @@ npm run build
 - `GET /api/admin/reports?status=pending&targetType=question&limit=10&offset=0`（响应额外返回总数和是否有下一页）
 - `GET /api/admin/audit-log?targetType=question&limit=50&offset=0`（响应额外返回总数和是否有下一页）
 - `GET /api/admin/audit-log/export?targetType=question&limit=1000`（CSV；响应头给出总数、导出数、是否截断、文件 SHA-256 和导出事件 ID）
-- `GET /api/admin/deleted-content?targetType=question&limit=50`
+- `GET /api/admin/deleted-content?targetType=question&limit=10&offset=0`（关系型 SQL 联合查询，响应返回总数、翻页状态和 `querySource`）
 - `PATCH /api/admin/reports/:id`
 - `POST /api/admin/deleted-content/:targetType/:id/restore`
 - `PATCH /api/admin/content/:targetType/:id`
@@ -71,6 +72,6 @@ npm run build
 
 ## 数据架构与迁移
 
-`sqlite-store.js` 负责 schema、旧 JSON 首次导入、关系表装载、事务写入和原子落盘。管理概况、举报队列和审计日志已经直接使用关系列执行 SQL 计数、动作/内容类型筛选、时间排序与 `LIMIT/OFFSET`，响应以 `querySource: relational-sql` 标识查询来源。Schema V2 为既有 audits 表补充独立 `action` 列并从原 payload 回填，迁移后立即原子落盘；集成测试固定旧库记录和 payload 不丢失。其他业务方法仍通过兼容状态对象工作，每次变更会事务性同步到关系表，便于在不破坏既有 API 的前提下继续逐步迁移。这里的“SQL 直读”只证明当前单进程 SQLite 查询路径，不代表多实例生产数据库已完成。
+`sqlite-store.js` 负责 schema、旧 JSON 首次导入、关系表装载、事务写入和原子落盘。管理概况、举报队列、已删除内容和审计日志已经直接使用关系列执行 SQL 计数、条件筛选、时间排序与 `LIMIT/OFFSET`；已删除内容通过三个内容表的联合查询构造回收站，响应以 `querySource: relational-sql` 标识查询来源。Schema V2 为既有 audits 表补充独立 `action` 列并从原 payload 回填，迁移后立即原子落盘；集成测试固定旧库记录和 payload 不丢失。其他业务方法仍通过兼容状态对象工作，每次变更会事务性同步到关系表，便于在不破坏既有 API 的前提下继续逐步迁移。这里的“SQL 直读”只证明当前单进程 SQLite 查询路径，不代表多实例生产数据库已完成。
 
 运行 `npm run reset-data` 会把现有 SQLite 移动为带时间戳的 `before-reset` 备份，再创建新的演示数据库；该命令具有明确的数据重置语义，不应在生产环境随意运行。

@@ -2,6 +2,9 @@
 
 ## V2.0.0-dev — 2026-08-31
 
+- 已删除内容列表改为直接联合查询 questions、answers、comments 关系表，类型筛选、总数、排序和 `LIMIT/OFFSET` 均由 SQLite 执行，响应标记 `querySource: relational-sql`。
+- 管理后台回收站增加内容类型筛选、页码、总数及上一页/下一页；恢复当前页最后一条后会自动回到仍有内容的上一页。
+- 集成测试固定已删除内容的组合分页元数据，避免回收站在数据量增加后静默截断或重复返回同一行。
 - 审计日志分页、动作筛选和内容类型筛选改为直接执行 SQLite `COUNT` 与 `LIMIT/OFFSET`，API 元数据返回 `querySource: relational-sql`。
 - SQLite schema 升至 V2；旧 audits 表自动增加 action 关系列并从原 payload 回填，迁移后立即原子落盘。新增旧库升级测试确保动作列、原 payload 与版本号保留。
 - 管理概况与举报分页改为从 SQLite 关系列直接执行 `COUNT`、条件筛选、排序、`LIMIT/OFFSET`；API 返回 `querySource: relational-sql`，避免继续把整库数组筛选误作关系查询。

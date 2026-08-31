@@ -672,19 +672,12 @@ class DB {
     return entry;
   }
 
-  getDeletedContent({ limit = 50, targetType } = {}) {
-    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
-    const collections = [
-      ['question', this.state.questions],
-      ['answer', this.state.answers],
-      ['comment', this.state.comments],
-    ];
-    return collections
-      .flatMap(([type, records]) => records
-        .filter(record => record.deletedAt && (!targetType || targetType === type))
-        .map(record => ({ type, ...record })))
-      .sort((a, b) => new Date(b.deletedAt) - new Date(a.deletedAt))
-      .slice(0, safeLimit);
+  getDeletedContentPage({ limit = 50, offset = 0, targetType, maxLimit = 200 } = {}) {
+    return this._store.getDeletedContentPage({ limit, offset, targetType, maxLimit });
+  }
+
+  getDeletedContent(options = {}) {
+    return this.getDeletedContentPage(options).items;
   }
 
   getAdminOverview() {

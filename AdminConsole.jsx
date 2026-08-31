@@ -8,6 +8,7 @@ import { api } from './clientApi.js'
 const typeLabel = { question: '问题', answer: '回答', comment: '评论', audit_log: '审计日志' }
 const REPORT_PAGE_SIZE = 10
 const AUDIT_PAGE_SIZE = 10
+const DELETED_PAGE_SIZE = 10
 
 function Metric({ label, value, detail }) {
   return (
@@ -30,6 +31,9 @@ export default function AdminConsole() {
   const [reportOffset, setReportOffset] = useState(0)
   const [reportMeta, setReportMeta] = useState({ total: 0, limit: REPORT_PAGE_SIZE, offset: 0, hasMore: false })
   const [deleted, setDeleted] = useState([])
+  const [deletedTargetType, setDeletedTargetType] = useState('')
+  const [deletedOffset, setDeletedOffset] = useState(0)
+  const [deletedMeta, setDeletedMeta] = useState({ total: 0, limit: DELETED_PAGE_SIZE, offset: 0, hasMore: false })
   const [audits, setAudits] = useState([])
   const [auditAction, setAuditAction] = useState('')
   const [auditTargetType, setAuditTargetType] = useState('')
@@ -55,7 +59,11 @@ export default function AdminConsole() {
           offset: reportOffset,
           targetType: reportTargetType || undefined,
         }),
-        api.getAdminDeletedContent({ limit: 50 }),
+        api.getAdminDeletedContent({
+          limit: DELETED_PAGE_SIZE,
+          offset: deletedOffset,
+          targetType: deletedTargetType || undefined,
+        }),
         api.getAdminAuditLog({
           limit: AUDIT_PAGE_SIZE,
           offset: auditOffset,
@@ -72,6 +80,12 @@ export default function AdminConsole() {
         hasMore: false,
       })
       setDeleted(deletedResult.data || [])
+      setDeletedMeta(deletedResult.meta || {
+        total: (deletedResult.data || []).length,
+        limit: DELETED_PAGE_SIZE,
+        offset: deletedOffset,
+        hasMore: false,
+      })
       setAudits(auditsResult.data || [])
       setAuditMeta(auditsResult.meta || {
         total: (auditsResult.data || []).length,
@@ -87,7 +101,10 @@ export default function AdminConsole() {
     } finally {
       setLoading(false)
     }
-  }, [auditAction, auditTargetType, auditOffset, reportOffset, reportTargetType])
+  }, [
+    auditAction, auditTargetType, auditOffset, deletedOffset, deletedTargetType,
+    reportOffset, reportTargetType,
+  ])
 
   useEffect(() => { load() }, [load])
 
@@ -125,7 +142,11 @@ export default function AdminConsole() {
       const result = await api.restoreAdminContent(item.type, item.id)
       const count = result.data?.restored?.length || 1
       setNotice(`已恢复 ${count} 条关联记录，操作已写入审计日志。`)
-      await load()
+      if (deleted.length === 1 && deletedOffset > 0) {
+        setDeletedOffset(Math.max(0, deletedOffset - DELETED_PAGE_SIZE))
+      } else {
+        await load()
+      }
     } catch (requestError) {
       setError(requestError.response?.data?.message || '内容恢复失败')
     } finally {
@@ -398,7 +419,21 @@ export default function AdminConsole() {
 
                 <section>
                   <div className="flex items-center gap-2 text-[#c64b21] font-bold text-sm"><ArchiveRestore size={17} /> 恢复站</div>
-                  <h2 className="mt-1 mb-5 text-2xl font-black">软删除内容仍可追溯</h2>
+                  <div className="mt-1 mb-5 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+                    <h2 className="text-2xl font-black">软删除内容仍可追溯</h2>
+                    <label className="text-[11px] font-bold tracking-[0.08em] text-[#5f584d]">
+                      内容类型
+                      <select value={deletedTargetType}
+                        onChange={event => { setDeletedTargetType(event.target.value); setDeletedOffset(0) }}
+                        aria-label="已删除内容类型筛选"
+                        className="mt-1 block min-w-36 bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-xs text-[#1e1b16] outline-none focus:border-[#c64b21]">
+                        <option value="">全部类型</option>
+                        <option value="question">问题</option>
+                        <option value="answer">回答</option>
+                        <option value="comment">评论</option>
+                      </select>
+                    </label>
+                  </div>
                   {deleted.length === 0 ? <EmptyLine>没有待恢复内容。删除操作仍会保留在审计日志中。</EmptyLine> : (
                     <div className="divide-y divide-[#bcb3a4] border-y border-[#1e1b16]">
                       {deleted.map(item => (
@@ -416,6 +451,23 @@ export default function AdminConsole() {
                       ))}
                     </div>
                   )}
+                  <div className="mt-3 flex items-center justify-between gap-3 text-[11px] text-[#756e62]">
+                    <span>
+                      第 {Math.floor(deletedMeta.offset / deletedMeta.limit) + 1} 页 · 本页 {deleted.length} / 共 {deletedMeta.total} 条已删除内容
+                    </span>
+                    <div className="flex gap-2">
+                      <button type="button" disabled={deletedMeta.offset === 0}
+                        onClick={() => setDeletedOffset(Math.max(0, deletedMeta.offset - deletedMeta.limit))}
+                        className="border border-[#a49b8c] px-2 py-1 font-bold text-[#1e1b16] disabled:opacity-35">
+                        上一页
+                      </button>
+                      <button type="button" disabled={!deletedMeta.hasMore}
+                        onClick={() => setDeletedOffset(deletedMeta.offset + deletedMeta.limit)}
+                        className="border border-[#a49b8c] px-2 py-1 font-bold text-[#1e1b16] disabled:opacity-35">
+                        下一页
+                      </button>
+                    </div>
+                  </div>
                 </section>
               </div>
 

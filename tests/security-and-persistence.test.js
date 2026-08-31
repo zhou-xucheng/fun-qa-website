@@ -594,6 +594,24 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     })
     assert.equal(deletedContent.status, 200)
     assert.equal(deletedContent.payload.data[0].id, questionId)
+    assert.deepEqual(deletedContent.payload.meta, {
+      total: 1,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+      querySource: 'relational-sql',
+    })
+    const firstDeletedPage = await request(port, '/api/admin/deleted-content?limit=1&offset=0', {
+      token: alice.payload.data.token,
+    })
+    const secondDeletedPage = await request(port, '/api/admin/deleted-content?limit=1&offset=1', {
+      token: alice.payload.data.token,
+    })
+    assert.ok(firstDeletedPage.payload.meta.total >= 3)
+    assert.equal(firstDeletedPage.payload.meta.hasMore, true)
+    assert.equal(firstDeletedPage.payload.meta.querySource, 'relational-sql')
+    assert.equal(secondDeletedPage.payload.meta.offset, 1)
+    assert.notDeepEqual(firstDeletedPage.payload.data[0], secondDeletedPage.payload.data[0])
     const restored = await request(port, `/api/admin/deleted-content/question/${questionId}/restore`, {
       method: 'POST', token: alice.payload.data.token,
     })

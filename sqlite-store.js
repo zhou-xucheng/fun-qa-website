@@ -142,6 +142,52 @@ function relationalAuditLogPage(database, {
   };
 }
 
+function relationalDeletedContentPage(database, {
+  limit = 50, offset = 0, targetType, maxLimit = 200,
+} = {}) {
+  const tables = {
+    question: 'questions',
+    answer: 'answers',
+    comment: 'comments',
+  };
+  const selected = targetType
+    ? (tables[targetType] ? [[targetType, tables[targetType]]] : [])
+    : Object.entries(tables);
+  const requestedLimit = Number(limit);
+  const requestedOffset = Number(offset);
+  const safeMaximum = Math.min(1000, Math.max(1, Number(maxLimit) || 200));
+  const safeLimit = Math.min(
+    safeMaximum,
+    Math.max(1, Number.isInteger(requestedLimit) ? requestedLimit : 50),
+  );
+  const safeOffset = Math.max(0, Number.isInteger(requestedOffset) ? requestedOffset : 0);
+  if (!selected.length) {
+    return {
+      items: [], total: 0, limit: safeLimit, offset: safeOffset,
+      hasMore: false, querySource: 'relational-sql',
+    };
+  }
+  const union = selected.map(([type, table]) => (
+    `SELECT '${type}' AS type, id, deleted_at, position, payload FROM ${table} WHERE deleted_at IS NOT NULL`
+  )).join(' UNION ALL ');
+  const total = selected.reduce((sum, [, table]) => (
+    sum + scalar(database, `SELECT COUNT(*) AS value FROM ${table} WHERE deleted_at IS NOT NULL`)
+  ), 0);
+  const items = rows(
+    database,
+    `SELECT type, id, payload FROM (${union}) ORDER BY deleted_at DESC, position DESC LIMIT ? OFFSET ?`,
+    [safeLimit, safeOffset],
+  ).map(row => ({ type: row.type, ...parsePayload(row.payload, row.type, row.id) }));
+  return {
+    items,
+    total,
+    limit: safeLimit,
+    offset: safeOffset,
+    hasMore: safeOffset + safeLimit < total,
+    querySource: 'relational-sql',
+  };
+}
+
 function createSchema(database) {
   database.run(`
     PRAGMA foreign_keys = ON;
@@ -440,6 +486,9 @@ export async function openSqliteStateStore({ databaseFile, legacyJsonFile, defau
     },
     getAuditLogPage(options) {
       return relationalAuditLogPage(database, options);
+    },
+    getDeletedContentPage(options) {
+      return relationalDeletedContentPage(database, options);
     },
     save(nextState) {
       persistState(database, nextState);

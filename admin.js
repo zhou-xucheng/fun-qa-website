@@ -130,11 +130,22 @@ router.get('/audit-log/export', (req, res) => {
 
 router.get('/deleted-content', (req, res) => {
   const db = getDB();
-  const data = db.getDeletedContent({
+  const page = db.getDeletedContentPage({
     limit: req.query.limit,
+    offset: req.query.offset,
     targetType: req.query.targetType,
   });
-  res.json({ success: true, data });
+  res.json({
+    success: true,
+    data: page.items,
+    meta: {
+      total: page.total,
+      limit: page.limit,
+      offset: page.offset,
+      hasMore: page.hasMore,
+      querySource: page.querySource,
+    },
+  });
 });
 
 router.patch('/reports/:id', (req, res) => {
