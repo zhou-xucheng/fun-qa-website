@@ -340,6 +340,7 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
     })
     assert.equal(audit.status, 200)
     assert.equal(audit.payload.data[0].targetId, questionId)
+    assert.equal(audit.payload.data[0].reason, '集成测试：已人工复核')
     assert.deepEqual(audit.payload.data[0].metadata, {
       reportId,
       beforeStatus: 'pending',

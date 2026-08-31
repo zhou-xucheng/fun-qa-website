@@ -341,6 +341,21 @@ export default function AdminConsole() {
                           {audit.targetType} · {audit.targetId}<br />
                           操作者 {audit.actorId} · {new Date(audit.createdAt).toLocaleString('zh-CN')}
                         </div>
+                        {audit.reason && (
+                          <p className="mt-2 border-l-2 border-[#c64b21] pl-2 text-xs leading-5 text-[#4f493f]">
+                            依据：{audit.reason}
+                          </p>
+                        )}
+                        {(audit.metadata?.beforeStatus || audit.metadata?.afterStatus) && (
+                          <div className="mt-2 text-[11px] font-bold text-[#756e62]">
+                            状态 {audit.metadata?.beforeStatus || '—'} → {audit.metadata?.afterStatus || '—'}
+                          </div>
+                        )}
+                        {Array.isArray(audit.metadata?.changedFields) && audit.metadata.changedFields.length > 0 && (
+                          <div className="mt-1 text-[11px] text-[#756e62]">
+                            变更字段：{audit.metadata.changedFields.join('、')}
+                          </div>
+                        )}
                       </div>
                     </li>
                   ))}

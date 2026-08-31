@@ -2,6 +2,8 @@
 
 ## V2.0.0-dev — 2026-08-31
 
+- 管理后台“最近审计”补充显示处理依据、前后状态和管理员修订字段，举报从待办队列消失后仍可在界面回看结论证据。
+- 集成测试进一步固定举报处理备注在关系型审计记录中的持久化结果。
 - 将运行时 JSON 文件迁移为 SQLite，建立 users、categories、questions、answers、comments、tags、notifications、audits、reports 等关系表和索引。
 - 保留旧 `DATA_FILE` 兼容入口，并增加 `LEGACY_DATA_FILE` 一次性迁移；SQLite 已存在后不重复读取旧 JSON。
 - 损坏的 SQLite 或旧 JSON 会阻止启动，不会覆盖原文件。
