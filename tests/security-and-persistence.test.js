@@ -346,6 +346,15 @@ test('soft deletion hides cascaded content while preserving an admin audit trail
       beforeStatus: 'pending',
       afterStatus: 'resolved',
     })
+    const filteredAudit = await request(
+      port,
+      '/api/admin/audit-log?action=report.resolved&targetType=question',
+      { token: alice.payload.data.token },
+    )
+    assert.equal(filteredAudit.status, 200)
+    assert.equal(filteredAudit.payload.data.length, 1)
+    assert.equal(filteredAudit.payload.data[0].action, 'report.resolved')
+    assert.equal(filteredAudit.payload.data[0].targetType, 'question')
     const deletedContent = await request(port, '/api/admin/deleted-content?targetType=question', {
       token: alice.payload.data.token,
     })

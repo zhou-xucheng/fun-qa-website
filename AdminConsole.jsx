@@ -26,6 +26,8 @@ export default function AdminConsole() {
   const [reports, setReports] = useState([])
   const [deleted, setDeleted] = useState([])
   const [audits, setAudits] = useState([])
+  const [auditAction, setAuditAction] = useState('')
+  const [auditTargetType, setAuditTargetType] = useState('')
   const [notes, setNotes] = useState({})
   const [editors, setEditors] = useState({})
   const [loading, setLoading] = useState(true)
@@ -41,7 +43,11 @@ export default function AdminConsole() {
         api.getAdminOverview(),
         api.getAdminReports({ status: 'pending', limit: 50 }),
         api.getAdminDeletedContent({ limit: 50 }),
-        api.getAdminAuditLog({ limit: 30 }),
+        api.getAdminAuditLog({
+          limit: 30,
+          action: auditAction || undefined,
+          targetType: auditTargetType || undefined,
+        }),
       ])
       setOverview(overviewResult.data)
       setReports(reportsResult.data || [])
@@ -55,7 +61,7 @@ export default function AdminConsole() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [auditAction, auditTargetType])
 
   useEffect(() => { load() }, [load])
 
@@ -331,6 +337,32 @@ export default function AdminConsole() {
               <aside className="xl:border-l xl:border-[#a49b8c] xl:pl-10">
                 <div className="flex items-center gap-2 text-[#c64b21] font-bold text-sm"><FileClock size={17} /> 最近审计</div>
                 <h2 className="mt-1 text-2xl font-black">谁，在何时，做了什么</h2>
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2">
+                  <label className="text-[11px] font-bold tracking-[0.08em] text-[#5f584d]">
+                    动作
+                    <select value={auditAction} onChange={event => setAuditAction(event.target.value)}
+                      aria-label="审计动作筛选"
+                      className="mt-1 block w-full bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-xs text-[#1e1b16] outline-none focus:border-[#c64b21]">
+                      <option value="">全部动作</option>
+                      <option value="report.resolved">举报已处理</option>
+                      <option value="report.dismissed">举报已驳回</option>
+                      <option value="content.admin_edit">管理员修订</option>
+                      <option value="content.soft_delete">软删除</option>
+                      <option value="content.restore">恢复内容</option>
+                    </select>
+                  </label>
+                  <label className="text-[11px] font-bold tracking-[0.08em] text-[#5f584d]">
+                    内容类型
+                    <select value={auditTargetType} onChange={event => setAuditTargetType(event.target.value)}
+                      aria-label="审计内容类型筛选"
+                      className="mt-1 block w-full bg-[#fffaf1] border border-[#a49b8c] px-3 py-2 text-xs text-[#1e1b16] outline-none focus:border-[#c64b21]">
+                      <option value="">全部类型</option>
+                      <option value="question">问题</option>
+                      <option value="answer">回答</option>
+                      <option value="comment">评论</option>
+                    </select>
+                  </label>
+                </div>
                 <ol className="mt-6 space-y-0">
                   {audits.map((audit, index) => (
                     <li key={audit.id} className="grid grid-cols-[2.2rem_1fr] gap-3 pb-6">
@@ -360,7 +392,7 @@ export default function AdminConsole() {
                     </li>
                   ))}
                 </ol>
-                {audits.length === 0 && <EmptyLine>暂无审计事件。</EmptyLine>}
+                {audits.length === 0 && <EmptyLine>当前筛选条件下暂无审计事件。</EmptyLine>}
 
                 <div className="mt-10 border-t-2 border-[#1e1b16] pt-5 space-y-3 text-sm text-[#5f584d]">
                   <div className="flex items-center gap-2 font-bold text-[#1e1b16]"><Database size={16} /> {overview.storage.engine}</div>
